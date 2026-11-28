@@ -506,9 +506,8 @@ private fun RunHero(r: PostRunReport, units: Units) {
         val te = r.garminMetrics["aerobicTrainingEffect"]?.toString()?.toDoubleOrNull()
         // The watch's VO2 max on the day of the run (as the watch shows it); the run's own estimate as a fallback
         val vo2 = r.garminVo2maxDay?.value?.let { "%.1f".format(it) } ?: r.garminMetrics["vO2MaxValue"]?.toString()?.trim('"')
-        val ours = r.vo2Ours?.value
+        val ours = r.vo2Ours
         val sidekick = r.vo2Source == "sidekick"
-        val watchWhole = r.garminVo2maxDay?.value?.roundToInt()?.toString() ?: r.garminMetrics["vO2MaxValue"]?.toString()?.trim('"')
         val tiles = listOf(
             "Avg heart rate" to (a.avgHr?.roundToInt()?.toString() ?: "—"),
             // Garmin's Training Effect; a run without it shows the app's own training load
@@ -518,12 +517,7 @@ private fun RunHero(r: PostRunReport, units: Units) {
                 ?: ("Max heart rate" to (a.maxHr?.roundToInt()?.toString() ?: "—")),
             "Moving time" to Format.duration(a.movingS),
             "Climb" to "+${Format.elevation(a.elevationGainM, units)}",
-            // With Runner Sidekick's VO2 max chosen in Settings: ours from this run beside the watch's; otherwise the watch's
-            when {
-                sidekick && ours != null && watchWhole != null -> "VO₂ ours · ${r.watch}" to "%.0f · %s".format(ours, watchWhole)
-                sidekick && ours != null -> "VO₂ Sidekick" to "%.0f".format(ours)
-                else -> "VO₂ (${r.watch})" to (vo2 ?: "—")
-            },
+            "Cadence" to (a.avgCadenceSpm?.roundToInt()?.let { "$it spm" } ?: "—"),
         )
         tiles.chunked(3).forEach { row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -535,14 +529,35 @@ private fun RunHero(r: PostRunReport, units: Units) {
                 }
             }
         }
+        // VO2 max, both on every run: the watch's estimate and Runner Sidekick's from this run, the one the scores use marked
+        Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface.copy(alpha = 0.75f)) {
+            Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("VO₂ max", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    @Composable
+                    fun side(name: String, value: String, note: String, counts: Boolean) {
+                        Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(name, style = MaterialTheme.typography.labelMedium, color = sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(value, style = MaterialTheme.typography.titleLarge, maxLines = 1)
+                            Text(note, style = MaterialTheme.typography.labelSmall, color = sub, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (counts) Text("Counts for your scores", style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                    side(r.watch, vo2 ?: "—", if (vo2 != null) "the watch's estimate that day" else "not recorded that day", !sidekick)
+                    side("Sidekick", ours?.value?.let { "%.1f".format(it) } ?: "—",
+                        when {
+                            ours?.value != null && ours.heldOut -> "this run's estimate, left out of yours"
+                            ours?.value != null -> "from this run" + if (ours.hillAdjusted) ", hill-adjusted" else ""
+                            ours?.why != null -> "not from this run: ${ours.why}"
+                            else -> "not from this run"
+                        }, sidekick)
+                }
+            }
+        }
         Text(listOfNotNull(
             // Elapsed only when stops made it differ
             if ((a.elapsedS ?: 0.0) - (a.movingS ?: 0.0) >= 30) "Elapsed ${Format.duration(a.elapsedS)} with stops" else null,
-            when {
-                sidekick && ours != null -> vo2?.let { "${r.watch}'s VO₂ max $it" }
-                sidekick -> if (vo2 != null) "Sidekick VO₂ max: n/a" else null
-                else -> ours?.let { "Sidekick VO₂ max %.0f".format(it) }
-            },
         ).joinToString(" · ").let { if (it.isEmpty()) it else "$it. " } +
             "Pace uses moving time (stops excluded). Elapsed includes stops." + (r.hrQuality?.takeIf { it.grade != "good" }?.let { q ->
             " The heart-rate recording looked ${q.grade} in ${q.stretches.size} ${if (q.stretches.size == 1) "stretch" else "stretches"} (" +

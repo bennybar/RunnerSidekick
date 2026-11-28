@@ -116,7 +116,8 @@ enum JSON {
     static func camel(_ s: String) -> String {
         let parts = s.split(separator: "_", omittingEmptySubsequences: false)
         guard parts.count > 1 else { return s }
-        return parts.enumerated().map { i, p in i == 0 ? String(p) : p.prefix(1).uppercased() + p.dropFirst() }.joined()
+        // As .convertFromSnakeCase does it: each later part `capitalized` (a digit starts a new word: vo2max -> Vo2Max)
+        return parts.enumerated().map { i, p in i == 0 ? String(p) : String(p).capitalized }.joined()
     }
 
     static func decode<T: Decodable>(_ t: T.Type, _ data: Data) throws -> T { try decoder.decode(t, from: data) }

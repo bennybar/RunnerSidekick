@@ -459,7 +459,8 @@ struct PostRunReport: Codable {
     @D var garminMetrics: [String: JSONValue]
     /// Garmin's own reads of the run (performance condition, stamina left, HR vs its threshold)
     @D var garminExtra: [LabelValue]
-    var garminVo2maxDay: Point?
+    /// "garmin_vo2max_day": the decoder's snake_case conversion capitalises after a digit (Vo2Max), so the name must too
+    var garminVo2MaxDay: Point?
     /// The app's own training load for the run (Edwards, from heart-rate zones)
     var load: Int?
     var hrQuality: HrQuality?

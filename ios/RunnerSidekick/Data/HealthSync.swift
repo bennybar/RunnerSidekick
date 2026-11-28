@@ -116,6 +116,10 @@ actor HealthSync {
     private func once() async throws {
         let apple = await MainActor.run { Store.shared.isApple && Store.shared.local.hasToken }
         guard Self.available, apple, let acct = try await Store.shared.confirmedAccount() else { return }
+        #if targetEnvironment(simulator)
+        // The Simulator's Health data is test data (RSK_SEED_HEALTH): never sent anywhere but a local test server
+        guard let host = URL(string: Backend.url)?.host, ["localhost", "127.0.0.1", "::1"].contains(host) else { return }
+        #endif
         account = acct
         st = State.load(acct)
         let since = st.since ?? Calendar.current.date(byAdding: .year, value: -1, to: Date())!

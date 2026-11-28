@@ -201,14 +201,9 @@ private struct RunHero: View {
         let d = Fmt.distance(a.distanceM, units).split(separator: " ")
         let te = r.garminMetrics["aerobicTrainingEffect"]?.double
         // The watch's VO2 max on the day of the run; the run's own estimate as a fallback
-        let vo2 = r.garminVo2maxDay.map { Fmt.f1($0.value) } ?? r.garminMetrics["vO2MaxValue"]?.string
-        let ours = r.vo2Ours?.value
+        let vo2 = r.garminVo2MaxDay.map { Fmt.f1($0.value) } ?? r.garminMetrics["vO2MaxValue"]?.string
+        let ours = r.vo2Ours
         let sidekick = r.vo2Source == "sidekick"
-        let watchWhole = r.garminVo2maxDay.map { Fmt.f0($0.value) } ?? r.garminMetrics["vO2MaxValue"]?.string
-        // With Runner Sidekick's VO2 max chosen in Settings: ours from this run beside the watch's; otherwise the watch's
-        let vo2Tile: (String, String) = if sidekick, let o = ours {
-            watchWhole.map { ("VO₂ ours · \(r.watchName)", "\(Fmt.f0(o)) · \($0)") } ?? ("VO₂ Sidekick", Fmt.f0(o))
-        } else { ("VO₂ (\(r.watchName))", vo2 ?? "—") }
         let tiles: [(String, String)] = [
             ("Avg heart rate", a.avgHr.map { "\(Int($0.rounded()))" } ?? "—"),
             // Garmin's Training Effect; a watch without it shows the app's own training load for the run
@@ -217,7 +212,7 @@ private struct RunHero: View {
             r.garminReadinessDay.map { ("Garmin readiness", "\(Int($0.value.rounded()))") } ?? ("Max heart rate", a.maxHr.map { "\(Int($0.rounded()))" } ?? "—"),
             ("Moving time", Fmt.duration(a.movingS)),
             ("Climb", "+" + Fmt.elevation(a.elevationGainM, units)),
-            vo2Tile,
+            ("Cadence", a.avgCadenceSpm.map { "\(Int($0.rounded())) spm" } ?? "—"),
         ]
         Tile(tint: .orange, spacing: 14) {
             HStack {
@@ -237,15 +232,39 @@ private struct RunHero: View {
                     }
                 }
             }
-            let parts = [(a.elapsedS ?? 0) - (a.movingS ?? 0) >= 30 ? "Elapsed \(Fmt.duration(a.elapsedS)) with stops" : nil,
-                         sidekick ? (ours != nil ? vo2.map { "\(r.watchName)'s VO₂ max \($0)" } : vo2 != nil ? "Sidekick VO₂ max: n/a" : nil)
-                             : ours.map { "Sidekick VO₂ max \(Fmt.f0($0))" }].compactMap { $0 }.joined(separator: " · ")
+            // VO2 max, both on every run: the watch's estimate and Runner Sidekick's from this run, the one the scores use marked
+            VStack(alignment: .leading, spacing: 8) {
+                Text("VO₂ max").font(Typo.labelLarge)
+                HStack(alignment: .top, spacing: 12) {
+                    vo2Side(r.watchName, vo2 ?? "—", vo2 != nil ? "the watch's estimate that day" : "not recorded that day", counts: !sidekick)
+                    vo2Side("Sidekick", ours?.value.map { Fmt.f1($0) } ?? "—",
+                            ours?.value != nil && ours?.heldOut == true ? "this run's estimate, left out of yours"
+                            : ours?.value != nil ? "from this run" + (ours?.hillAdjusted == true ? ", hill-adjusted" : "")
+                            : ours?.why.map { "not from this run: \($0)" } ?? "not from this run", counts: sidekick)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 12)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(Palette.card.opacity(0.75)))
+            let parts = [(a.elapsedS ?? 0) - (a.movingS ?? 0) >= 30 ? "Elapsed \(Fmt.duration(a.elapsedS)) with stops" : nil]
+                .compactMap { $0 }.joined(separator: " · ")
             let hrq = r.hrQuality.flatMap { q in q.grade == "good" ? nil : " The heart-rate recording looked \(q.grade) in \(q.stretches.count) \(q.stretches.count == 1 ? "stretch" : "stretches") ("
                 + q.stretches.prefix(3).map { "\(Fmt.duration($0.startS))–\(Fmt.duration($0.endS))" }.joined(separator: ", ") + "), so read heart-rate numbers loosely." } ?? ""
             Text((parts.isEmpty ? "" : parts + ". ") + "Pace uses moving time (stops excluded). Elapsed includes stops." + hrq)
                 .font(Typo.labelMedium).foregroundStyle(Palette.onSurfaceVariant)
         }
     }
+}
+
+/// One side of the run's VO2 max row: whose estimate, its value, where it comes from, and whether the scores use it.
+private func vo2Side(_ name: String, _ value: String, _ note: String, counts: Bool) -> some View {
+    VStack(alignment: .leading, spacing: 2) {
+        Text(name).font(Typo.labelMedium).foregroundStyle(Palette.onSurfaceVariant).lineLimit(1)
+        Text(value).font(Typo.titleLarge).lineLimit(1)
+        Text(note).font(Typo.labelSmall).foregroundStyle(Palette.onSurfaceVariant).lineLimit(2)
+        if counts { Text("Counts for your scores").font(Typo.labelSmall).foregroundStyle(Palette.primary) }
+    }
+    .frame(maxWidth: .infinity, alignment: .leading)
+    .accessibilityElement(children: .combine)
 }
 
 /// How the run went against what it was meant to be: a verdict for training runs, the age grade for a race.
@@ -424,7 +443,7 @@ private struct WatchNumbers: View {
     var r: PostRunReport
     var onHold: (Bool) -> Void
     var body: some View {
-        let vo2: [(String, String)] = r.garminVo2maxDay.map { [("VO₂ max (\(r.watchName)'s)", Fmt.f1($0.value))] }
+        let vo2: [(String, String)] = r.garminVo2MaxDay.map { [("VO₂ max (\(r.watchName)'s)", Fmt.f1($0.value))] }
             ?? r.garminMetrics["vO2MaxValue"].map { [("VO₂ max (this run's estimate)", $0.string ?? "")] } ?? []
         let ours: [(String, String)] = r.vo2Ours.map { o in [("VO₂ max (Runner Sidekick, this run\(o.hillAdjusted ? ", hill-adjusted" : ""))", o.value.map { Fmt.f1($0) } ?? "—")] } ?? []
         let garmin = r.garminMetrics.keys.sorted().compactMap { k in garminLabels[k].map { ($0, garminValue(k, r.garminMetrics[k]!)) } }
