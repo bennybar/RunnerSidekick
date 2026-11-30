@@ -157,6 +157,11 @@ let limiters = [("none", "None"), ("cardio", "Cardio"), ("breathing", "Breathing
 let healths = [("normal", "Normal"), ("recovering", "Recovering from illness"), ("mild_symptoms", "Mild symptoms"), ("poor_sleep", "Poor sleep"),
                ("fatigued", "Fatigued"), ("sore", "Sore"), ("other", "Other")]
 
+// "Not reported" saves nothing (nil): never inferred from the run's data
+let breathings = [("comfortable", "Comfortable"), ("normal_for_effort", "Normal for effort"), ("more_demanding", "More demanding than usual"),
+                  ("limiting", "Limiting"), ("not_reported", "Not reported")]
+let legFatigues = [("none", "None"), ("mild", "Mild"), ("moderate", "Moderate"), ("significant", "Significant"), ("not_reported", "Not reported")]
+
 func optionLabel(_ options: [(String, String)], _ key: String?) -> String? { options.first { $0.0 == key }?.1 ?? key }
 
 /// The run's type as one row; tapping opens an optional sheet for what it was meant to be and how it went.
@@ -209,6 +214,11 @@ private struct RunContextSheet: View {
     @State private var limiter2: String?
     @State private var health: String?
     @State private var note = ""
+    @State private var breathing: String?
+    @State private var legs: String?
+    /// Fatigue onset as the runner gave it: km (one decimal) or minutes of moving time; km when both came back
+    @State private var onset = ""
+    @State private var onsetInMinutes = false
 
     init(intent: RunIntent?, onSave: @escaping (RunIntent) -> Void) {
         self.intent = intent; self.onSave = onSave
@@ -221,6 +231,22 @@ private struct RunContextSheet: View {
         _limiter2 = State(initialValue: stated ? intent?.limiter2 : nil)
         _health = State(initialValue: stated ? intent?.health : nil)
         _note = State(initialValue: stated ? intent?.note ?? "" : "")
+        _breathing = State(initialValue: stated ? intent?.breathing ?? "not_reported" : "not_reported")
+        _legs = State(initialValue: stated ? intent?.legs ?? "not_reported" : "not_reported")
+        let km = stated ? intent?.fatigueOnsetKm : nil
+        let s = stated ? intent?.fatigueOnsetS : nil
+        _onsetInMinutes = State(initialValue: km == nil && s != nil)
+        _onset = State(initialValue: km.map { String(format: "%.1f", $0) } ?? s.map { String(format: "%.0f", $0 / 60) } ?? "")
+    }
+
+    private var onsetValue: Double? {
+        let t = onset.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        return t.isEmpty ? nil : Double(t)
+    }
+    private var onsetValid: Bool {
+        if onset.trimmingCharacters(in: .whitespaces).isEmpty { return true }
+        guard let v = onsetValue else { return false }
+        return v > 0 && v <= (onsetInMinutes ? 1440 : 100)
     }
 
     var body: some View {
@@ -235,18 +261,33 @@ private struct RunContextSheet: View {
                 Choice(title: "Overall feel", options: feels, selected: $feel)
                 Choice(title: "What limited you", options: limiters, selected: $limiter)
                 if let l = limiter, l != "none" { Choice(title: "Anything else", options: limiters.filter { $0.0 != l }, selected: $limiter2) }
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("When fatigue set in").font(Typo.titleSmall).padding(.leading, 4)
+                    HStack(spacing: 10) {
+                        FieldBox(placeholder: onsetInMinutes ? "Minutes in" : "Kilometre", text: $onset, keyboard: .decimalPad)
+                        ChoiceGroup(labels: ["km", "min"], selected: onsetInMinutes ? 1 : 0) { onsetInMinutes = $0 == 1 }.frame(width: 120)
+                    }
+                    if !onsetValid {
+                        Text(onsetInMinutes ? "Minutes of running, up to 1440" : "0.1 to 100 km").font(Typo.bodySmall).foregroundStyle(Tint.pink.ink).padding(.leading, 4)
+                    }
+                }
+                Choice(title: "Breathing", options: breathings, selected: $breathing, optional: false)
+                Choice(title: "Legs", options: legFatigues, selected: $legs, optional: false)
                 Choice(title: "Health", options: healths, selected: $health)
                 FieldBox(placeholder: "Notes (private, never sent to AI)", text: $note, multiline: true)
                 Button {
                     if let k = kind {
                         onSave(RunIntent(kind: k, note: note, source: "user", target: target, effort: effort, feel: feel, limiter: limiter,
-                                         limiter2: limiter != nil && limiter != "none" ? limiter2 : nil, health: health))
+                                         limiter2: limiter != nil && limiter != "none" ? limiter2 : nil, health: health,
+                                         fatigueOnsetKm: onsetInMinutes ? nil : onsetValue.map { ($0 * 10).rounded() / 10 },
+                                         fatigueOnsetS: onsetInMinutes ? onsetValue.map { ($0 * 60).rounded() } : nil,
+                                         breathing: breathing == "not_reported" ? nil : breathing, legs: legs == "not_reported" ? nil : legs))
                     }
                 } label: {
                     Text("Save").font(Typo.titleMedium).foregroundStyle(Palette.onPrimary).frame(maxWidth: .infinity, minHeight: 52)
                         .background(Capsule().fill(Palette.primary))
                 }
-                .buttonStyle(PressStyle()).disabled(kind == nil)
+                .buttonStyle(PressStyle()).disabled(kind == nil || !onsetValid)
             }
             .padding(18).padding(.bottom, 16)
         }

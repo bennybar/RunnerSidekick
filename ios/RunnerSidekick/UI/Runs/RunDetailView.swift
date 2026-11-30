@@ -33,6 +33,8 @@ struct RunDetailView: View {
                         if let v = r.verdict { VerdictCard(v: v) }
                         // Shown also when it couldn't be measured, saying why, instead of nothing
                         if r.decoupling.decouplingPct != nil || !r.decoupling.reasons.isEmpty { DecouplingCard(dc: r.decoupling) }
+                        // The run as a durability assessment, next to decoupling; pace:HR and power:HR aren't repeated when shown above
+                        if let sd = r.sessionDurability { SessionDurabilityCard(sd: sd, decouplingShown: r.decoupling.decouplingPct != nil) }
                         // Shown at the top once asked for (or already written); the button lives in the top bar
                         if store.aiEnabled, let ai = store.runAi(id)?.value, ai.status != "none" || ai.previous != nil {
                             RunAiCard(v: ai) { askAi() }.id("ai")

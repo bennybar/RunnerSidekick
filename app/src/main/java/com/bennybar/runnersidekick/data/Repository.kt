@@ -86,6 +86,11 @@ class Repository(
 
     suspend fun refreshFitness() = put("fitness", api.getRaw("/v1/fitness"))
 
+    /** Endurance Progression (Fitness page): trends from comparable runs, milestones, the duration curve. */
+    val endurance: Flow<Cached<com.bennybar.runnersidekick.data.remote.Endurance>?> =
+        observe("endurance") { json.decodeFromString<com.bennybar.runnersidekick.data.remote.Endurance>(it) }
+    suspend fun refreshEndurance() = put("endurance", api.getRaw("/v1/endurance"))
+
     val focus: Flow<Cached<FocusState>?> = observe("focus") { json.decodeFromString<FocusState>(it) }
     val coach: Flow<Cached<CoachView>?> = observe("coach") { json.decodeFromString<CoachView>(it) }
     val routes: Flow<Cached<com.bennybar.runnersidekick.data.remote.RoutesReport>?> =
@@ -169,7 +174,11 @@ class Repository(
     suspend fun setIntent(activityId: String, i: RunIntent) {
         val text = { s: String? -> s?.trim()?.takeIf { it.isNotEmpty() } }
         api.putRaw("/v1/activities/$activityId/intent", json.encodeToString(RunIntentIn(i.kind, text(i.note), text(i.target), i.effort, i.feel,
-            i.limiter, i.limiter2, i.health, Instant.now().toString())))
+            i.limiter, i.limiter2, i.health, Instant.now().toString(), i.fatigueOnsetKm, i.fatigueOnsetS?.let { kotlin.math.round(it).toInt() },
+            i.breathing, i.legs)))
+        // Which optional fatigue answers are used (names only, never the values)
+        if (i.fatigueOnsetKm != null || i.fatigueOnsetS != null || i.breathing != null || i.legs != null)
+            com.bennybar.runnersidekick.Analytics.track("run_fatigue_reported")
         refreshActivity(activityId)
         runCatching { put("activities", api.getRaw("/v1/activities")) }  // the run now counts as answered
         refreshFocus()
@@ -329,6 +338,7 @@ class Repository(
             key == "insights" -> json.decodeFromString<InsightsReport>(body)
             key == "weekly" -> json.decodeFromString<WeeklyReport>(body)
             key == "fitness" -> json.decodeFromString<Fitness>(body)
+            key == "endurance" -> json.decodeFromString<com.bennybar.runnersidekick.data.remote.Endurance>(body)
             key == "me" -> json.decodeFromString<Me>(body)
             key == "focus" -> json.decodeFromString<FocusState>(body)
             key == "coach" -> json.decodeFromString<CoachView>(body)
@@ -409,7 +419,8 @@ class Repository(
             "Loading your runs" to { put("activities", api.getRaw("/v1/activities")) },
             "Loading insights" to { put("insights", api.getRaw("/v1/insights")) },
             "Loading your week" to { refreshWeekly(); refreshFocus() },
-            "Loading your fitness" to { refreshFitness() },
+            // An older server has no endurance yet: Fitness still loads
+            "Loading your fitness" to { refreshFitness(); runCatching { refreshEndurance() } },
             "Loading the journal" to { refreshJournal() },
         )
         try {

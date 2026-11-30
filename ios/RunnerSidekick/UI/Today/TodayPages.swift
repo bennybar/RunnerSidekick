@@ -116,6 +116,8 @@ struct ScorePage: View {
                         }
                     }
                 }
+                // Endurance Progression: separate from the score, with its own evidence and confidence
+                if which == "fitness", let e = store.endurance?.value { EnduranceCard(e: e) { nav.open(.endurance) } }
                 let ctx = s.components.filter(\.context)
                 if !ctx.isEmpty {
                     CardGroup(title: "Context · not counted") {

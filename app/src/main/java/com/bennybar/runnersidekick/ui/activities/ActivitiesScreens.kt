@@ -260,11 +260,12 @@ fun ActivityDetailScreen(id: String, onBack: () -> Unit, onOpenRun: (String) -> 
     val aiOn = com.bennybar.runnersidekick.ui.components.LocalAiEnabled.current
     val aiScroll = remember { mutableStateOf(0) }
     val runList = androidx.compose.foundation.lazy.rememberLazyListState()
-    // The AI card comes after the title, the header, the verdict and (when there's one) the decoupling card
+    // The AI card comes after the title, the header, the verdict and (when there are) the decoupling and durability cards
     LaunchedEffect(aiScroll.value) {
         val rr = detail?.value?.report
         if (aiScroll.value > 0) runList.animateScrollToItem(2 + (if (rr?.verdict != null) 1 else 0) +
-            if (rr?.decoupling?.let { it.decouplingPct != null || it.reasons.isNotEmpty() } == true) 1 else 0)
+            (if (rr?.decoupling?.let { it.decouplingPct != null || it.reasons.isNotEmpty() } == true) 1 else 0) +
+            if (rr?.sessionDurability != null) 1 else 0)
     }
     val busy by vm.busy.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
@@ -347,6 +348,10 @@ fun ActivityDetailScreen(id: String, onBack: () -> Unit, onOpenRun: (String) -> 
                 r.verdict?.let { v -> item(key = "verdict") { VerdictCard(v) } }
                 // Shown also when it couldn't be measured, saying why (a short run, missing heart rate), instead of nothing
                 if (r.decoupling.decouplingPct != null || r.decoupling.reasons.isNotEmpty()) item { DecouplingCard(r.decoupling) }
+                // The run as a durability assessment, next to decoupling; pace:HR and power:HR aren't repeated when shown above
+                r.sessionDurability?.let { sd -> item(key = "durability") {
+                    com.bennybar.runnersidekick.ui.today.SessionDurabilityCard(sd, decouplingShown = r.decoupling.decouplingPct != null, units = units)
+                } }
                 // Shown at the top once asked for (or already written); the button lives in the top bar
                 if (aiOn && ai?.value?.let { it.status != "none" || it.previous != null } == true) item(key = "ai") { RunAiCard(ai?.value, onAsk = vm::askAi) }
                 item { com.bennybar.runnersidekick.ui.today.IntentPicker(r.intent, vm::setIntent) }

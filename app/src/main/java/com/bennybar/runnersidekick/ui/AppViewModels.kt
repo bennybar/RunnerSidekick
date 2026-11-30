@@ -87,6 +87,7 @@ class TodayVm(repo: Repository) : BaseVm(repo) {
     val status = repo.status.state(null)
     val today = repo.today.state(null)
     val fitness = repo.fitness.state(null)
+    val endurance = repo.endurance.state(null)
     val coach = repo.coach.state(null)
 
     // New data changes the evidence, so the coach is asked again rather than left showing older advice

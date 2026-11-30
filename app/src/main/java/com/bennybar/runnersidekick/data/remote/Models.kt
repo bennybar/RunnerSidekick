@@ -133,12 +133,23 @@ data class DayPlanIn(val kind: String, val minutes: Int?, @SerialName("client_up
 data class RunIntent(
     val kind: String, val note: String? = null, val source: String = "user", val target: String? = null, val effort: String? = null,
     val feel: String? = null, val limiter: String? = null, val limiter2: String? = null, val health: String? = null,
+    /** Where fatigue set in, as the runner said it (km, or moving time); the server derives the other when it can */
+    @SerialName("fatigue_onset_km") val fatigueOnsetKm: Double? = null,
+    @SerialName("fatigue_onset_s") val fatigueOnsetS: Double? = null,
+    /** comfortable, normal_for_effort, more_demanding, limiting; null: not reported */
+    val breathing: String? = null,
+    /** none, mild, moderate, significant; null: not reported */
+    val legs: String? = null,
 )
 
 @Serializable
 data class RunIntentIn(
     val kind: String, val note: String?, val target: String?, val effort: String?, val feel: String?, val limiter: String?,
     val limiter2: String?, val health: String?, @SerialName("client_updated_at") val clientUpdatedAt: String,
+    @SerialName("fatigue_onset_km") val fatigueOnsetKm: Double? = null,
+    @SerialName("fatigue_onset_s") val fatigueOnsetS: Int? = null,
+    val breathing: String? = null,
+    val legs: String? = null,
 )
 
 @Serializable
@@ -505,6 +516,144 @@ data class PostRunReport(
     val checks: List<RunCheck> = emptyList(),
     @SerialName("best_efforts") val bestEfforts: Map<String, BestEffort> = emptyMap(),
     val intent: RunIntent? = null,
+    /** The run as a durability assessment (aerobic, mechanical, late-run, duration, what the runner reported) */
+    @SerialName("session_durability") val sessionDurability: SessionDurability? = null,
+)
+
+// Endurance: every number is the server's; anything it couldn't assess is null with a "why". Never filled in here.
+
+@Serializable
+data class SessionDurability(
+    val version: String? = null,
+    /** good, limited, unsuitable, insufficient */
+    val suitability: String? = null,
+    @SerialName("suitability_why") val suitabilityWhy: String? = null,
+    @SerialName("moving_s") val movingS: Double? = null,
+    @SerialName("elapsed_s") val elapsedS: Double? = null,
+    @SerialName("stops_s") val stopsS: Double? = null,
+    val continuous: Boolean? = null,
+    /** Running time after the 10-minute warm-up */
+    @SerialName("eligible_s") val eligibleS: Double? = null,
+    val aerobic: DurabilityAerobic? = null,
+    val mechanical: DurabilityMechanical? = null,
+    @SerialName("late_run") val lateRun: DurabilityLateRun? = null,
+    val duration: DurabilityDuration? = null,
+    val athlete: DurabilityAthlete? = null,
+    val say: List<String> = emptyList(),
+)
+
+@Serializable
+data class DurabilityAerobic(
+    val available: Boolean = false, val why: String? = null,
+    @SerialName("pace_hr_pct") val paceHrPct: Double? = null,
+    @SerialName("power_hr_pct") val powerHrPct: Double? = null,
+    val suitability: String? = null, @SerialName("suitability_why") val suitabilityWhy: String? = null,
+    @SerialName("per_hour_pct") val perHourPct: Double? = null,
+    val windows: List<DriftWindow> = emptyList(),
+)
+
+@Serializable
+data class DriftWindow(
+    @SerialName("from_min") val fromMin: Double? = null, @SerialName("to_min") val toMin: Double? = null,
+    @SerialName("pace_hr_pct") val paceHrPct: Double? = null, @SerialName("power_hr_pct") val powerHrPct: Double? = null,
+)
+
+@Serializable
+data class DurabilityMechanical(
+    val available: Boolean = false, val why: String? = null, val comprehensive: Boolean = false, val summary: String? = null,
+    val metrics: List<MechanicalMetric> = emptyList(),
+)
+
+@Serializable
+data class MechanicalMetric(
+    val id: String, val label: String? = null, val unit: String? = null, val early: Double? = null, val late: Double? = null,
+    @SerialName("change_pct") val changePct: Double? = null, @SerialName("speed_normalised") val speedNormalised: Boolean = false,
+    val note: String? = null,
+)
+
+@Serializable
+data class DurabilityLateRun(
+    val available: Boolean = false, val why: String? = null, val reference: String? = null,
+    @SerialName("reference_pace_s_per_km") val referencePaceSPerKm: Double? = null,
+    @SerialName("final_10min_pace_s_per_km") val final10minPaceSPerKm: Double? = null,
+    @SerialName("fade_pct") val fadePct: Double? = null,
+    @SerialName("slowdown_s_per_km") val slowdownSPerKm: Double? = null,
+    @SerialName("final_20pct_fade_pct") val final20pctFadePct: Double? = null,
+    @SerialName("finishing_kick") val finishingKick: FinishingKick? = null,
+    /** no_clear_fade, mild_slowing, meaningful_fade, faster_finish */
+    val verdict: String? = null,
+    val say: String? = null,
+)
+
+@Serializable
+data class FinishingKick(val detected: Boolean = false, @SerialName("fade_excluding_kick_pct") val fadeExcludingKickPct: Double? = null)
+
+@Serializable
+data class DurabilityDuration(
+    @SerialName("moving_s") val movingS: Double? = null, @SerialName("continuous_s") val continuousS: Double? = null,
+    @SerialName("longest_steady_s") val longestSteadyS: Double? = null, val milestones: List<EnduranceMilestone> = emptyList(),
+)
+
+/** A duration milestone ("First recorded 10K"): an achievement, kept apart from the physiological trends. */
+@Serializable
+data class EnduranceMilestone(val id: String? = null, val title: String, val value: String? = null, val date: String? = null,
+                              @SerialName("source_id") val sourceId: String? = null)
+
+@Serializable
+data class DurabilityAthlete(
+    val limiter: String? = null, @SerialName("fatigue_onset_km") val fatigueOnsetKm: Double? = null,
+    @SerialName("fatigue_onset_s") val fatigueOnsetS: Double? = null, val breathing: String? = null, val legs: String? = null,
+    val say: String? = null,
+)
+
+/** GET /v1/endurance: Endurance Progression over weeks, from comparable runs. */
+@Serializable
+data class Endurance(
+    val version: String? = null, @SerialName("as_of") val asOf: String? = null,
+    /** improving, stable, declining, insufficient */
+    val trend: String? = null,
+    /** insufficient, low, medium, high */
+    val confidence: String? = null,
+    @SerialName("status_say") val statusSay: String? = null,
+    val index: EnduranceIndex? = null,
+    val components: List<EnduranceComponent> = emptyList(),
+    val milestones: List<EnduranceMilestone> = emptyList(),
+    val curve: List<DurationCurvePoint> = emptyList(),
+    val comparison: EnduranceComparison? = null,
+    val limitations: List<String> = emptyList(),
+)
+
+@Serializable
+data class EnduranceIndex(
+    /** Only when enough components have evidence; otherwise null with [why] */
+    val value: Double? = null, val why: String? = null, val included: List<String> = emptyList(), val missing: List<String> = emptyList(),
+    @SerialName("coverage_pct") val coveragePct: Double? = null, val confidence: String? = null, val version: String? = null,
+)
+
+@Serializable
+data class EnduranceComponent(
+    val id: String, val title: String, val trend: String? = null, val confidence: String? = null, val evidence: String? = null,
+    @SerialName("n_recent") val nRecent: Int? = null, @SerialName("n_baseline") val nBaseline: Int? = null, val device: String? = null,
+)
+
+@Serializable
+data class DurationCurvePoint(
+    @SerialName("bucket_min") val bucketMin: Double? = null, @SerialName("pace_s_per_km") val paceSPerKm: Double? = null,
+    val hr: Double? = null, @SerialName("power_w") val powerW: Double? = null, val device: String? = null, val n: Int? = null,
+    val latest: String? = null, val confidence: String? = null,
+)
+
+@Serializable
+data class EnduranceComparison(
+    val previous: ComparisonRunPoint? = null, val current: ComparisonRunPoint? = null,
+    /** high, moderate, low, not_comparable */
+    val match: String? = null, val reasons: List<String> = emptyList(), val say: String? = null,
+)
+
+@Serializable
+data class ComparisonRunPoint(
+    val date: String? = null, @SerialName("moving_s") val movingS: Double? = null, @SerialName("pace_s_per_km") val paceSPerKm: Double? = null,
+    val hr: Double? = null, @SerialName("power_w") val powerW: Double? = null,
 )
 
 @Serializable

@@ -45,7 +45,7 @@ def run(d: date, uid: str, km: float = 10.0, pace_s: float = 330.0, pause_at: in
     hr = [[t, round(128 + 30 * moved(t) / moving + 6 * math.sin(t / 90), 1)] for t in range(0, elapsed + 1, 5) if not paused(t)]
     dist = [[t, round(v * moved(t), 1)] for t in range(0, elapsed + 1, 3)]
     alt = lambda m: 20 + (15 * math.sin(2 * math.pi * m / 2500) if hill else 0)  # noqa: E731 (a 30 m hill every 2.5 km)
-    route = [[t, 32.07 + v * moved(t) / 111_320, 34.78, round(alt(v * moved(t)), 1), round(0 if paused(t) else v, 2)]
+    route = [[t, 51.48 + v * moved(t) / 111_320, -0.01, round(alt(v * moved(t)), 1), round(0 if paused(t) else v, 2)]
              for t in range(0, elapsed + 1, 2)]
     steps = [[t, round(172 / 60 * moved(t))] for t in range(0, elapsed + 1, 5)]
     power = [[t, 0 if paused(t) else 250] for t in range(0, elapsed + 1, 5)]

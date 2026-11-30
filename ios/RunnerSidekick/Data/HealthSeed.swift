@@ -98,7 +98,7 @@ enum HealthSeed {
                 if !indoor {
                     for k in 0..<5 {
                         let sec = moving + Double(k)
-                        let lat = 32.0700 + 0.004 * sin(sec / 900), lon = 34.7800 + (meters - d + speed * Double(k)) / 94_000
+                        let lat = 51.4800 + 0.004 * sin(sec / 900), lon = -0.0100 + (meters - d + speed * Double(k)) / 69_500
                         locations.append(CLLocation(coordinate: CLLocationCoordinate2D(latitude: lat, longitude: lon), altitude: alt, horizontalAccuracy: 4,
                                                     verticalAccuracy: 3, course: 90, speed: speed, timestamp: s.addingTimeInterval(Double(k))))
                     }

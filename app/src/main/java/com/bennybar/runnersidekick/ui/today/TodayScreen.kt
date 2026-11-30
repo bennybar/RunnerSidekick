@@ -124,6 +124,7 @@ fun TodayScreen(onOpenRun: (String) -> Unit, onOpenSettings: () -> Unit, onOpenI
     val status by vm.status.collectAsStateWithLifecycle()
     val today by vm.today.collectAsStateWithLifecycle()
     val fitness by vm.fitness.collectAsStateWithLifecycle()
+    val endurance by vm.endurance.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val offline by vm.offline.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
@@ -131,7 +132,7 @@ fun TodayScreen(onOpenRun: (String) -> Unit, onOpenSettings: () -> Unit, onOpenI
     val units = settings?.units ?: Units.METRIC
     val snackbar = remember { SnackbarHostState() }
     var evidence by remember { mutableStateOf<Finding?>(null) }
-    var sheet by rememberSaveable { mutableStateOf<String?>(null) } // the open detail page: readiness | briefing | health | fitness | vo2 | race | focus
+    var sheet by rememberSaveable { mutableStateOf<String?>(null) } // the open detail page: readiness | briefing | health | fitness | vo2 | endurance | race | focus
     var briefingBack by rememberSaveable { mutableStateOf<String?>("readiness") } // where back from the full briefing goes
     val listState = rememberLazyListState()
     val coach by vm.coach.collectAsStateWithLifecycle()
@@ -220,7 +221,10 @@ fun TodayScreen(onOpenRun: (String) -> Unit, onOpenSettings: () -> Unit, onOpenI
             ScorePage(if (sheet == "health") "Healthy habits" else "Fitness", if (sheet == "health") Tint.PURPLE else Tint.BLUE,
                 sc.scope[sheet!!], it, sc.basis, onBack = { sheet = null },
                 // VO2 max and its progress live under Fitness (Today's health card is about last night)
-                onVo2 = if (sheet == "fitness" && chosenVo2(fitness?.value) != null) ({ sheet = "vo2" }) else null) } }
+                onVo2 = if (sheet == "fitness" && chosenVo2(fitness?.value) != null) ({ sheet = "vo2" }) else null,
+                // Endurance Progression lives under Fitness too, beside VO2 max
+                endurance = if (sheet == "fitness") endurance?.value else null, onEndurance = { sheet = "endurance" }) } }
+        "endurance" -> EndurancePage(endurance?.value, units, onBack = { sheet = "fitness" })
         "readiness" -> report?.let { r -> r.readiness?.let { ReadinessPage(shownReadiness(it), r.changes, onBack = { sheet = null }, onBriefing = { briefingBack = "readiness"; sheet = "briefing" }) } }
         "vo2" -> report?.let { r ->
             DetailPage("VO₂ max", onBack = { sheet = "fitness" }) {
@@ -644,7 +648,7 @@ private fun ScoreTile(title: String, scope: String?, horizon: String?, sc: com.b
 
 @Composable
 private fun ScorePage(title: String, tint: Tint, scope: String?, sc: com.bennybar.runnersidekick.data.remote.Score, basis: String?, onBack: () -> Unit,
-                      onVo2: (() -> Unit)? = null) {
+                      onVo2: (() -> Unit)? = null, endurance: com.bennybar.runnersidekick.data.remote.Endurance? = null, onEndurance: () -> Unit = {}) {
     var how by remember { mutableStateOf(false) }
     val cs = MaterialTheme.colorScheme
     DetailPage(title, onBack) {
@@ -680,6 +684,8 @@ private fun ScorePage(title: String, tint: Tint, scope: String?, sc: com.bennyba
                 }) }
             }
         }
+        // Endurance Progression: separate from the score, with its own evidence and confidence
+        endurance?.let { EnduranceCard(it, onEndurance) }
         sc.components.filter { it.context }.takeIf { it.isNotEmpty() }?.let { ctx ->
             Group(title = "Context · not counted") {
                 ctx.forEach { c -> row(c.title, supporting = c.say ?: c.note, trailing = { VerdictChip(c.verdict) }) }

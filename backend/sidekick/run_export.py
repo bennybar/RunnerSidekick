@@ -29,6 +29,9 @@ CONTEXT_WORDS = {
                 "illness": "Illness", "pain": "Pain", "gi": "GI (stomach)", "motivation": "Motivation", "other": "Other"},
     "health": {"normal": "Normal", "recovering": "Recovering from illness", "mild_symptoms": "Mild symptoms",
                "poor_sleep": "Poor sleep", "fatigued": "Fatigued", "sore": "Sore", "other": "Other"},
+    "breathing": {"comfortable": "Comfortable", "normal_for_effort": "Normal for the effort", "more_demanding": "More demanding than usual",
+                  "limiting": "Limiting"},
+    "legs": {"none": "None", "mild": "Mild", "moderate": "Moderate", "significant": "Significant"},
 }
 
 
@@ -205,6 +208,123 @@ def med(xs: list) -> float | None:
     return median(xs) if xs else None
 
 
+def onset_words(said: dict) -> str | None:
+    km, sec = said.get("fatigue_onset_km"), said.get("fatigue_onset_s")
+    if km is None and sec is None:
+        return None
+    der = said.get("fatigue_onset_derived")
+    parts = [f"about {km:g} km" + (" (from the moving time)" if der == "km" else "") if km is not None else None,
+             f"{clock(sec)} moving" + (" (from the distance)" if der == "s" else "") if sec is not None else None]
+    return " · ".join(x for x in parts if x)
+
+
+def session_durability_md(sd: dict | None, said: dict) -> list[str]:
+    """## Session durability: the run's own observations (Runner Sidekick), with what's missing said as missing."""
+    if not sd:
+        return []
+    out = ["## Session durability", f"Assessment suitability: **{sd['suitability'].capitalize()}**"
+           + (f" ({sd['suitability_why']})" if sd.get("suitability_why") else "") + "  "]
+    if sd.get("eligible_s") is not None:
+        out.append(f"Eligible duration after the 10-minute warm-up: **{clock(sd['eligible_s'])}**  ")
+    out.append("")
+    aer = sd["aerobic"]
+    out.append("Aerobic durability:")
+    if aer["available"]:
+        out.append(f"- Pace:HR decoupling: {aer['pace_hr_pct']:.1f}% ({aer['suitability']} measurement"
+                   + (f": {aer['suitability_why']}" if aer.get("suitability_why") else "") + ")")
+        out.append(f"- Power:HR decoupling: {aer['power_hr_pct']:.1f}% (the watch's own power)" if aer.get("power_hr_pct") is not None
+                   else "- Power:HR decoupling: not available")
+        if aer.get("per_hour_pct") is not None:
+            out.append(f"- Per hour of eligible running (descriptive only; drift isn't linear): {aer['per_hour_pct']:.1f}%")
+        if aer["windows"]:
+            out.append("- Fixed windows from minute 10 (pace:HR): " + " · ".join(
+                f"{w['from_min']}–{w['to_min']} min {w['pace_hr_pct']:.1f}%" for w in aer["windows"]))
+    else:
+        out.append(f"- Not assessed: {aer['why']}")
+    out.append("")
+    mech = sd["mechanical"]
+    out.append("Mechanical observations:")
+    if mech["available"]:
+        for m in mech["metrics"]:
+            dec = 2 if m["id"] == "step_length" else 1 if m["id"] in ("vo", "vr") else 0
+            out.append(f"- {m['label']}: {m['early']:.{dec}f} → {m['late']:.{dec}f} {m['unit']} ({m['change_pct']:+.1f}%, "
+                       + {"stable": "stable", "higher": "higher", "lower": "lower", "not_comparable": "not comparable"}[m["status"]]
+                       + (", speed-normalised" if m["speed_normalised"] else "") + ")" + (f"; {m['note']}" if m.get("note") else ""))
+        out.append(f"- {mech['summary']}")
+        if not mech["comprehensive"]:
+            out.append("- Speed-normalised comprehensive mechanical assessment: insufficient data (no ground contact or vertical "
+                       "oscillation recorded)")
+    else:
+        out.append(f"- Not assessed: {mech['why']}")
+    out.append("")
+    late = sd["late_run"]
+    out.append("Late-run performance:")
+    if late["available"]:
+        hill = " hill-adjusted" if late.get("hill_adjusted") else ""
+        out.append(f"- First eligible 10 min {pace(late['reference_pace_s_per_km'])} → final 10 min "
+                   f"{pace(late['final_10min_pace_s_per_km'])}{hill}: {signed(late['slowdown_s_per_km'], unit=' s/km')} "
+                   f"({late['fade_pct']:+.1f}%, positive = slower)")
+        if late.get("final_20pct_fade_pct") is not None:
+            out.append(f"- Final 20% of eligible time: {late['final_20pct_fade_pct']:+.1f}% against the first eligible 10 min")
+        fk = late["finishing_kick"]
+        out.append(f"- Finishing kick: detected (last {fk['minutes']} min)" + (f"; excluding it, {fk['fade_excluding_kick_pct']:+.1f}%"
+                   if fk.get("fade_excluding_kick_pct") is not None else "") if fk["detected"] else "- Finishing kick: none detected")
+        out.append(f"- {late['say']}")
+    else:
+        out.append(f"- Not assessed: {late['why']}")
+    out.append("")
+    du = sd["duration"]
+    out.append(f"Demonstrated duration: **{clock(du['continuous_s'])}** " + ("continuous" if sd.get("continuous") else
+               "without a stop over a minute (the run had stops)") + f" · moving {clock(du['moving_s'])}"
+               + (f" · longest steady segment {clock(du['longest_steady_s'])}" if du.get("longest_steady_s") else "") + "  ")
+    for m in du["milestones"]:
+        out.append(f"Milestone: **{m['title']}**: {m['value']} (a demonstrated milestone, not a measured physiological change)  ")
+    ath = sd.get("athlete") or {}
+    if said and ath.get("limiter"):
+        out.append(f"Athlete-reported limiter: **{word('limiter', ath['limiter'])}**  ")
+    if ath.get("say"):
+        out.append(f"Athlete report in context: {ath['say']}  ")
+    out += ["", f"Observations by Runner Sidekick ({sd['version']}); a single run is an observation, not a trend.", ""]
+    return out
+
+
+def endurance_md(e: dict) -> list[str]:
+    """## Endurance progression: the calculated trends (or the explicit missing state), milestones, the latest comparison
+    and the limitations."""
+    words = {"insufficient": "Insufficient data", "low": "Low", "medium": "Medium", "high": "High"}
+    out = ["## Endurance progression", f"As of {e['as_of']} (Runner Sidekick, {e['version']}).  ",
+           f"Overall trend: **{e['trend'] if e['trend'] != 'insufficient' else 'insufficient data'}** · Confidence: "
+           f"**{words[e['confidence']]}**  ", e["status_say"] + "  ", ""]
+    ix = e["index"]
+    out.append("Personal Endurance Index: " + (f"**{ix['value']}** (50 = your own baseline; components "
+               f"{', '.join(ix['included'])}; coverage {ix['coverage_pct']}%; {ix['version']}; an app heuristic, not a "
+               "physiological score)" if ix["value"] is not None else f"insufficient data. {ix['why']}") + "  ")
+    out += ["", "| Component | Trend | Confidence | Evidence |", "|---|---|---|---|"]
+    out += [f"| {c['title']} | {c['trend'] if c['trend'] != 'insufficient' else 'insufficient data'} | {words[c['confidence']]} | "
+            f"{c['evidence']}{' (' + c['device'] + ')' if c.get('device') and c['id'] == 'mechanical' else ''} |" for c in e["components"]]
+    out.append("")
+    out.append("### Recent milestones")
+    out += [f"- {m['date']}: {m['title']}: {m['value']}." for m in e["milestones"][:5]] or ["- None recorded yet."]
+    out.append("")
+    cmp = e.get("comparison")
+    out.append("### Comparison context")
+    if cmp:
+        p, c = cmp["previous"], cmp["current"]
+        out.append(f"- Previous comparison run ({p['date']}): {clock(p['moving_s'])} moving, {pace(p['pace_s_per_km'])}, "
+                   f"{num(p['hr'], unit=' bpm')}" + (f", {p['power_w']} W" if p.get("power_w") else "") + f" ({p['device']}).")
+        out.append(f"- Latest run ({c['date']}): {clock(c['moving_s'])} moving, {pace(c['pace_s_per_km'])}, "
+                   f"{num(c['hr'], unit=' bpm')}" + (f", {c['power_w']} W" if c.get("power_w") else "") + f" ({c['device']}).")
+        out.append(f"- Match: {cmp['match']}" + (f": {'; '.join(cmp['reasons'])}" if cmp["reasons"] else "") + ".")
+        out.append(f"- {cmp['say']}")
+    else:
+        out.append("- No comparable earlier run.")
+    out.append("")
+    out.append("### Limitations")
+    out += [f"- {x}" for x in e["limitations"]]
+    out.append("")
+    return out
+
+
 def markdown(conn, source: str, sid: str, app_version: str | None = None, now: datetime | None = None,
              fetch=httpx.get) -> tuple[str, str] | None:
     """(file name, Markdown text) for one run, or None when the run isn't there."""
@@ -277,7 +397,9 @@ def markdown(conn, source: str, sid: str, app_version: str | None = None, now: d
     told = [("Intent", INTENT_WORDS.get(said["kind"], said["kind"]) if said else None), ("Target", said.get("target")),
             ("Perceived effort", word("effort", said.get("effort"))), ("Overall feel", word("feel", said.get("feel"))),
             ("Primary limiter", word("limiter", said.get("limiter"))), ("Secondary limiter", word("limiter2", said.get("limiter2"))),
-            ("Health status", word("health", said.get("health"))), ("Notes", (said.get("note") or "").strip().rstrip(".") or None)]
+            ("Health status", word("health", said.get("health"))),
+            ("Fatigue onset", onset_words(said)), ("Breathing", word("breathing", said.get("breathing"))),
+            ("Leg fatigue", word("legs", said.get("legs"))), ("Notes", (said.get("note") or "").strip().rstrip(".") or None)]
     if said:
         add("## Athlete context")
         add("As entered by the runner.  ")
@@ -449,6 +571,9 @@ def markdown(conn, source: str, sid: str, app_version: str | None = None, now: d
                     "readings stay as they are, and nothing is filled in.")
                 add("")
 
+    # 8b. Session durability: how well the run held up as it went on (observations, not a trend)
+    L.extend(session_durability_md(r.get("session_durability"), said))
+
     # 9. Running dynamics: Garmin's averages, with the halves from the samples
     dyn = (s.dyn or {}) if s is not None else {}
     rows = []
@@ -570,6 +695,10 @@ def markdown(conn, source: str, sid: str, app_version: str | None = None, now: d
             dirn = "dipped (device estimate)" if x["id"] == "vo2" and x["direction"] == "declining" else x["direction"] or "not enough data"
             add(f"| {x['title']} | {dirn} | {x['say']} |")
         add("")
+
+    # 14b. Endurance progression: trends across comparable runs, milestones, the latest comparison and the limits
+    from . import endurance
+    L.extend(endurance_md(endurance.build(conn, source, today)))
 
     # 15. Garmin's numbers
     if g:

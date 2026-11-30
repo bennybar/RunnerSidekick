@@ -72,6 +72,12 @@ class IntentIn(BaseModel):
     limiter2: Literal["none", "cardio", "breathing", "legs", "feet", "muscular_fatigue", "heat", "humidity", "hills", "illness",
                       "pain", "gi", "motivation", "other"] | None = None
     health: Literal["normal", "recovering", "mild_symptoms", "poor_sleep", "fatigued", "sore", "other"] | None = None
+    # How fatigue showed, all optional and never inferred: where it began (km or moving seconds; the server derives the
+    # other from the run's samples), breathing comfort and leg fatigue
+    fatigue_onset_km: float | None = Field(default=None, ge=0, le=100)
+    fatigue_onset_s: int | None = Field(default=None, ge=0, le=86400)
+    breathing: Literal["comfortable", "normal_for_effort", "more_demanding", "limiting"] | None = None
+    legs: Literal["none", "mild", "moderate", "significant"] | None = None
     client_updated_at: str
 
 
@@ -486,6 +492,14 @@ def create_app(cfg: Config, connector=None, narrative_provider=None, google_veri
         from . import cardio
         return cardio.build(conn, cfg.source, today(conn))
 
+    @api.get("/v1/endurance")
+    def get_endurance(conn=Depends(db)):
+        """Endurance Progression: component trends, the Personal Endurance Index when it has the coverage, milestones,
+        the duration curve and the latest run against its best comparable earlier run."""
+        from . import endurance
+        with report_lock(conn):
+            return endurance.build(conn, cfg.source, today(conn), synthetic)
+
     @api.get("/v1/trophies")
     def get_trophies(conn=Depends(db)):
         from . import trophies
@@ -546,11 +560,17 @@ def create_app(cfg: Config, connector=None, narrative_provider=None, google_veri
 
     @api.put("/v1/activities/{sid}/intent")
     def put_intent(sid: str, body: IntentIn, conn=Depends(db)):
-        if not rp.activity_by_source_id(conn, cfg.source, sid):
+        a = rp.activity_by_source_id(conn, cfg.source, sid)
+        if not a:
             raise HTTPException(404)
+        from . import endurance
+        km = round(body.fatigue_onset_km, 1) if body.fatigue_onset_km is not None else None
+        km, secs, derived = endurance.fatigue_onset(conn, a, km, body.fatigue_onset_s)
         put_if_newer(conn.run_intent, {"activity_source_id": sid},
                      {"kind": body.kind, "note": body.note, "source": "user", "client_updated_at": body.client_updated_at,
-                      **{k: (getattr(body, k) or "").strip() or None for k in rp.CONTEXT_FIELDS}})
+                      **{k: (getattr(body, k) or "").strip() or None for k in rp.CONTEXT_FIELDS},
+                      "fatigue_onset_km": km, "fatigue_onset_s": secs, "fatigue_onset_derived": derived,
+                      "breathing": body.breathing, "legs": body.legs})
         with report_lock(conn):
             return rp.build_post_run(conn, cfg.source, sid, synthetic)
 

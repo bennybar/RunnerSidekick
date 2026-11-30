@@ -21,7 +21,7 @@ from .connectors.base import GARMIN_PROPRIETARY, Samples
 from .db import first_weekday, get_setting, many, next_id, one, plain, utc_now
 from .db import week_start
 
-REPORT_VERSION = "report-2.21"  # 2.21: where a slowdown happened, decoupling suitability, pacing windows named; 2.20: Apple Watch runs and nights, heart-rate-reserve zones without Garmin's, insights on one HRV method; 2.19: Garmin only (no recording app or external sensor, no Samsung night); 2.18: overnight HRV shape and 7-day stability findings; 2.17: lap spread hill-adjusted on hilly runs; 2.16: one partial for a tail of short laps, pacing advice in context; 2.15: Garmin's in-run performance condition, stamina, threshold share; 2.14: the recording app and an external heart-rate sensor; 2.13: our VO2 max per run, the watch that recorded it; 2.12: step length; 2.11: a verdict on each run (verdict.py); 2.10: HR quality skips the warm-up, hill-adjusted; 2.9: heart-rate quality on each run; 2.8: last night with the Samsung watch; 2.7: heat-loosened bars, out-and-back pacing; 2.6: heat on each run; 2.5: "Aerobic decoupling" wording; 2.4: Garmin readiness on the run's day; 2.3: athlete context, intent-aware next focus, data classification; 2.0: plans, run intent, insight novelty/state; 2.1: R1e  # 1.1: boolean check-in flags, wording; 1.2: subjective-only rule R4s; 1.3: wording; 1.4: device eras ; 1.5: sparkline while learning; 1.6: best efforts, run story, GAP splits
+REPORT_VERSION = "report-2.22"  # 2.22: session durability on every run (endurance.py), athlete-reported fatigue onset, breathing and legs; 2.21: where a slowdown happened, decoupling suitability, pacing windows named; 2.20: Apple Watch runs and nights, heart-rate-reserve zones without Garmin's, insights on one HRV method; 2.19: Garmin only (no recording app or external sensor, no Samsung night); 2.18: overnight HRV shape and 7-day stability findings; 2.17: lap spread hill-adjusted on hilly runs; 2.16: one partial for a tail of short laps, pacing advice in context; 2.15: Garmin's in-run performance condition, stamina, threshold share; 2.14: the recording app and an external heart-rate sensor; 2.13: our VO2 max per run, the watch that recorded it; 2.12: step length; 2.11: a verdict on each run (verdict.py); 2.10: HR quality skips the warm-up, hill-adjusted; 2.9: heart-rate quality on each run; 2.8: last night with the Samsung watch; 2.7: heat-loosened bars, out-and-back pacing; 2.6: heat on each run; 2.5: "Aerobic decoupling" wording; 2.4: Garmin readiness on the run's day; 2.3: athlete context, intent-aware next focus, data classification; 2.0: plans, run intent, insight novelty/state; 2.1: R1e  # 1.1: boolean check-in flags, wording; 1.2: subjective-only rule R4s; 1.3: wording; 1.4: device eras ; 1.5: sparkline while learning; 1.6: best efforts, run story, GAP splits
 ALGORITHMS = {"report": REPORT_VERSION, "baseline": bl.BASELINE_VERSION, "running": rn.RUNNING_VERSION, "rules": RULES_VERSION}
 
 CORE_METRICS = ("sleep_duration", "resting_hr", "hrv_overnight_avg")
@@ -788,12 +788,16 @@ def build_post_run(conn, source: str, sid: str, synthetic: bool) -> dict | None:
     body["watch"] = "Apple Watch" if apple else "Garmin"  # which watch recorded it (kept for the apps)
     body["vo2_ours"] = cardio.estimate_for_run(conn, source, a)  # Runner Sidekick's VO2 max from this run, beside the watch's
     body["garmin_extra"] = garmin_extra(conn, a, samples_for(conn, a["id"]))  # Garmin's own reads of the run, when it has them
+    from . import endurance
+    # How well the run held up as it went on (observations; Endurance Progression reads the trends from these)
+    body["session_durability"] = endurance.session(conn, source, a, intent, heat, hrq, splits, details)
     plan = one(conn.day_plan, {"local_date": a["local_date"]})
     inputs = {"a": a["content_hash"], "comp": [r["source_id"] for r in comp["runs"]], "rpe": rpe["rpe"] if rpe else None, "v": ALGORITHMS,
               "plan": (plan or {}).get("kind"), "plan_minutes": (plan or {}).get("minutes"), "vo2_ours": body["vo2_ours"],
               "garmin_extra": body["garmin_extra"],
               "prev_bests": {k: e["previous_best_s"] for k, e in best_efforts.items()}, "zones": zones, "intent": intent,
-              "week_first": first_weekday(conn), "vo2_day": vo2_day, "readiness_day": readiness_day, "heat": heat}
+              "week_first": first_weekday(conn), "vo2_day": vo2_day, "readiness_day": readiness_day, "heat": heat,
+              "durability": body["session_durability"]}
     return save_report(conn, "post_run", sid, a["local_date"], body, input_hash(inputs), data_cutoff(conn, source))
 
 
@@ -852,6 +856,9 @@ def garmin_extra(conn, a: dict, s: Samples | None) -> list[dict]:
 
 
 CONTEXT_FIELDS = ("target", "effort", "feel", "limiter", "limiter2", "health")  # the runner's own report on a run, all optional
+# ...and how fatigue showed (all optional, never inferred): onset by distance (km) or moving time (s; the other derived from
+# the samples when they allow, marked in fatigue_onset_derived), breathing comfort and leg fatigue
+ATHLETE_FIELDS = ("fatigue_onset_km", "fatigue_onset_s", "fatigue_onset_derived", "breathing", "legs")
 
 
 def run_intent(conn, a: dict) -> dict | None:
@@ -859,7 +866,8 @@ def run_intent(conn, a: dict) -> dict | None:
     such), else inferred from the data. Explicit intent always wins: nothing downstream re-infers over it."""
     r = one(conn.run_intent, {"activity_source_id": a["source_id"]})
     if r:
-        return {"kind": r["kind"], "note": r["note"], "source": r["source"], **{k: r[k] for k in CONTEXT_FIELDS if r.get(k)}}
+        return {"kind": r["kind"], "note": r["note"], "source": r["source"], **{k: r[k] for k in CONTEXT_FIELDS if r.get(k)},
+                **{k: r[k] for k in ATHLETE_FIELDS if r.get(k) is not None}}
     p = one(conn.day_plan, {"local_date": a["local_date"]})
     if p and p["kind"] != "rest":
         return {"kind": "easy" if p["kind"] == "easy" else p["kind"], "note": None, "source": "plan"}

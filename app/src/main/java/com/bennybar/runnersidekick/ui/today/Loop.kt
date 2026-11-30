@@ -140,6 +140,11 @@ private val FEELS = listOf("great" to "Great", "good" to "Good", "okay" to "Okay
 private val LIMITERS = listOf("none" to "None", "cardio" to "Cardio", "breathing" to "Breathing", "legs" to "Legs", "feet" to "Feet",
     "muscular_fatigue" to "Muscular fatigue", "heat" to "Heat", "humidity" to "Humidity", "hills" to "Hills", "illness" to "Illness",
     "pain" to "Pain", "gi" to "Stomach", "motivation" to "Motivation", "other" to "Other")
+// "Not reported" saves nothing (null): never inferred from the run's data
+private val BREATHING = listOf("comfortable" to "Comfortable", "normal_for_effort" to "Normal for effort",
+    "more_demanding" to "More demanding than usual", "limiting" to "Limiting", "not_reported" to "Not reported")
+private val LEGS = listOf("none" to "None", "mild" to "Mild", "moderate" to "Moderate", "significant" to "Significant",
+    "not_reported" to "Not reported")
 private val HEALTH = listOf("normal" to "Normal", "recovering" to "Recovering from illness", "mild_symptoms" to "Mild symptoms",
     "poor_sleep" to "Poor sleep", "fatigued" to "Fatigued", "sore" to "Sore", "other" to "Other")
 
@@ -175,6 +180,16 @@ private fun RunContextSheet(intent: RunIntent?, onDismiss: () -> Unit, onSave: (
     var limiter2 by remember { mutableStateOf(if (stated) intent?.limiter2 else null) }
     var health by remember { mutableStateOf(if (stated) intent?.health else null) }
     var note by remember { mutableStateOf(if (stated) intent?.note ?: "" else "") }
+    var breathing by remember { mutableStateOf<String?>(if (stated) intent?.breathing ?: "not_reported" else "not_reported") }
+    var legs by remember { mutableStateOf<String?>(if (stated) intent?.legs ?: "not_reported" else "not_reported") }
+    // Fatigue onset as the runner gave it: km (one decimal) or minutes of moving time; km when both came back
+    val onsetKm = if (stated) intent?.fatigueOnsetKm else null
+    val onsetS = if (stated) intent?.fatigueOnsetS else null
+    var onsetInMinutes by remember { mutableStateOf(onsetKm == null && onsetS != null) }
+    var onset by remember { mutableStateOf(onsetKm?.let { "%.1f".format(java.util.Locale.ROOT, it) }
+        ?: onsetS?.let { "%.0f".format(java.util.Locale.ROOT, it / 60) } ?: "") }
+    val onsetValue = onset.trim().replace(',', '.').takeIf { it.isNotEmpty() }?.toDoubleOrNull()
+    val onsetValid = onset.isBlank() || (onsetValue != null && onsetValue > 0 && onsetValue <= (if (onsetInMinutes) 1440.0 else 100.0))
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = MaterialTheme.colorScheme.background) {
         Column(Modifier.padding(horizontal = 18.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()),
@@ -189,12 +204,29 @@ private fun RunContextSheet(intent: RunIntent?, onDismiss: () -> Unit, onSave: (
             Choice("Overall feel", FEELS, feel) { feel = it }
             Choice("What limited you", LIMITERS, limiter) { limiter = it }
             if (limiter != null && limiter != "none") Choice("Anything else", LIMITERS.filter { it.first != limiter }, limiter2) { limiter2 = it }
+            Column {
+                Text("When fatigue set in", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 4.dp))
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+                    OutlinedTextField(onset, { onset = it.take(6) }, label = { Text(if (onsetInMinutes) "Minutes in" else "Kilometre") },
+                        singleLine = true, isError = !onsetValid, shape = RoundedCornerShape(16.dp), modifier = Modifier.weight(1f),
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal),
+                        supportingText = if (onsetValid) null else ({ Text(if (onsetInMinutes) "Minutes of running, up to 1440" else "0.1 to 100 km") }))
+                    Spacer(Modifier.width(10.dp))
+                    com.bennybar.runnersidekick.ui.components.ChoiceGroup(listOf("km", "min"), if (onsetInMinutes) 1 else 0,
+                        { onsetInMinutes = it == 1 }, modifier = Modifier.width(140.dp))
+                }
+            }
+            Choice("Breathing", BREATHING, breathing, optional = false) { breathing = it }
+            Choice("Legs", LEGS, legs, optional = false) { legs = it }
             Choice("Health", HEALTH, health) { health = it }
             OutlinedTextField(note, { note = it.take(500) }, label = { Text("Notes (private, never sent to AI)") }, maxLines = 4,
                 shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth())
             Button(onClick = {
-                kind?.let { onSave(RunIntent(it, note, "user", target, effort, feel, limiter, limiter2.takeIf { limiter != null && limiter != "none" }, health)) }
-            }, enabled = kind != null, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Save", style = MaterialTheme.typography.titleMedium) }
+                kind?.let { onSave(RunIntent(it, note, "user", target, effort, feel, limiter, limiter2.takeIf { limiter != null && limiter != "none" }, health,
+                    fatigueOnsetKm = onsetValue?.takeIf { !onsetInMinutes }?.let { v -> kotlin.math.round(v * 10) / 10 },
+                    fatigueOnsetS = onsetValue?.takeIf { onsetInMinutes }?.let { v -> kotlin.math.round(v * 60) },
+                    breathing = breathing?.takeIf { b -> b != "not_reported" }, legs = legs?.takeIf { l -> l != "not_reported" })) }
+            }, enabled = kind != null && onsetValid, modifier = Modifier.fillMaxWidth().height(52.dp)) { Text("Save", style = MaterialTheme.typography.titleMedium) }
         }
     }
 }

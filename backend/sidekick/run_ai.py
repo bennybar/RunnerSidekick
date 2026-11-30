@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import re
 from datetime import date, datetime, timedelta, timezone
 
 from .ai_errors import failure as ai_failure
@@ -22,7 +23,7 @@ from .narrative import OpenAIProvider, finish_call, reserve_call
 
 log = logging.getLogger(__name__)
 
-PROMPT_VERSION = "run-ai-1.6"  # 1.6: the app's verified checks as fact, never contradicted (checked, one retry); 1.5: watch, conditions, pacing windows and shape, drift suitability, cross-watch flags; 1.4: each lap with its climbing and hill-adjusted pace; 1.3: pacing advice weighs heat, terrain and the runner's own report
+PROMPT_VERSION = "run-ai-1.7"  # 1.7: session durability and endurance progression as verified facts, with their interpretation rules (checked); 1.6: the app's verified checks as fact, never contradicted (checked, one retry); 1.5: watch, conditions, pacing windows and shape, drift suitability, cross-watch flags; 1.4: each lap with its climbing and hill-adjusted pace; 1.3: pacing advice weighs heat, terrain and the runner's own report
 MAX_POINTS = 3
 MAX_LAPS = 30             # laps sent to the model (a very long run's tail is left out)
 HILL_GRADE = 0.01         # a lap rising or falling 1%+ overall is uphill or downhill
@@ -86,6 +87,15 @@ have (no Body Battery, readiness or training effect for Apple Watch runs).
 Next time: base it on this run and the week, not a rule. A hard or tempo run isn't automatically followed by "easy"
 unless the bundle's advice or week says so.
 
+Endurance: run:durability is this run's session durability (observations from one run) and endurance:progression the
+app's trends across comparable runs, or that there isn't enough data yet. Keep apart: the watch's VO2 max estimate, a
+demonstrated duration (a milestone: an achievement, not proof of a physiological change), a trend across runs, what the
+runner reported (subjective) and sensor-derived mechanics. Never state an endurance change as a percentage or invent a
+score; never predict a distance or race the runner could now complete; never say stable cadence shows the mechanics held
+(it is one indirect indicator); never read negative decoupling as excellent endurance; never call the VO2 max estimate
+wrong because a run was longer; never say the muscles are the only remaining limitation. Never suggest making a run longer
+to raise a score. Never dismiss reported breathing trouble, pain or health concerns because the numbers look good.
+
 Hills: run:laps gives each lap its terrain (flat, rolling, uphill, downhill), climb, descent, recorded pace and
 hill-adjusted pace (the flat-ground pace for the same effort). Judge pace changes between laps by the hill-adjusted pace:
 a slow uphill lap or a quick downhill one is terrain, not pacing, and an even hill-adjusted pace over hills is even effort.
@@ -126,11 +136,16 @@ def bundle(conn, source: str, sid: str, today: date) -> ch.Bundle:
     # The runner's own report, as words from fixed lists; free text (target, notes) is never sent
     # (in words the coach's wording checks allow)
     plain_words = {"illness": "feeling unwell", "recovering": "recovering from being unwell", "gi": "stomach"}
-    said = {k: plain_words.get(intent[k], intent[k].replace("_", " ")) for k in ("effort", "feel", "limiter", "limiter2", "health")
+    said = {k: plain_words.get(intent[k], intent[k].replace("_", " ")) for k in ("effort", "feel", "limiter", "limiter2", "health",
+                                                                                  "breathing", "legs")
             if intent.get(k)}
-    if said:
+    onset = intent.get("fatigue_onset_km")
+    if said or onset is not None:
         b.item("run:athlete", "athlete_report", perceived_effort=said.get("effort"), overall_feel=said.get("feel"),
-               primary_limiter=said.get("limiter"), secondary_limiter=said.get("limiter2"), health_status=said.get("health"))
+               primary_limiter=said.get("limiter"), secondary_limiter=said.get("limiter2"), health_status=said.get("health"),
+               breathing=said.get("breathing"), leg_fatigue=said.get("legs"),
+               fatigue_onset=b.fact("fatigue_onset", "where the runner reported fatigue began", f"{onset:g} km", onset)
+               if onset is not None else None)
     b.fact("distance", "distance", f"{(a['distance_m'] or 0) / 1000:.2f} km", a["distance_m"])
     b.fact("moving_time", "moving time", rp.fmt_duration(a["moving_s"]) if a.get("moving_s") else "unknown", a["moving_s"])
     if pace:
@@ -190,6 +205,36 @@ def bundle(conn, source: str, sid: str, today: date) -> ch.Bundle:
                power_vs_pace=dc.get("power_vs_pace"), power_is_device_estimate=dc.get("power_decoupling_pct") is not None)
         if dc.get("power_decoupling_pct") is not None:
             b.fact("power_drift", "power:HR decoupling", f"{dc['power_decoupling_pct']:.1f}%", dc["power_decoupling_pct"])
+    # Session durability (this run's observations) and Endurance Progression (trends), as verified facts
+    sd = r.get("session_durability")
+    if sd:
+        aer, mech, late, du = sd["aerobic"], sd["mechanical"], sd["late_run"], sd["duration"]
+        item = {"suitability": sd["suitability"], "aerobic_assessed": aer["available"], "aerobic_suitability": aer.get("suitability"),
+                "mechanical_assessed": mech["available"], "mechanical_comprehensive": mech["comprehensive"],
+                "mechanical_reading": mech.get("summary"), "late_run": late.get("verdict"),
+                "finishing_kick": late["finishing_kick"]["detected"], "continuous": sd.get("continuous"),
+                "milestones": [m["title"] for m in du["milestones"]], "athlete_note": (sd.get("athlete") or {}).get("say")}
+        if du.get("continuous_s"):
+            item["duration"] = b.fact("continuous_duration", "continuous running duration" if sd.get("continuous") else
+                                      "longest stretch without a stop over a minute", rp.fmt_duration_s(du["continuous_s"]), du["continuous_s"])
+        if late["available"]:
+            item["late_slowdown"] = b.fact("late_slowdown", "hill-adjusted final 10 minutes against the first eligible 10 (s/km, positive = slower)",
+                                           f"{late['slowdown_s_per_km']:+d} s/km", late["slowdown_s_per_km"])
+        for m in du["milestones"]:
+            b.fact(f"milestone_{m['id']}", m["title"].lower(), m["value"], m["value"])
+        b.item("run:durability", "session_durability", **item)
+    from . import endurance
+    en = endurance.build(conn, source, today)
+    cmp = en.get("comparison")
+    b.item("endurance:progression", "endurance_progression", trend=en["trend"], confidence=en["confidence"],
+           components={c["id"]: c["trend"] for c in en["components"]}, index_available=en["index"]["value"] is not None,
+           comparison_match=(cmp or {}).get("match"), comparison_reasons=(cmp or {}).get("reasons"),
+           comparison_is_this_run=bool(cmp and cmp["current"]["source_id"] == sid), limitations=en["limitations"][:3])
+    if en["index"]["value"] is not None:
+        b.fact("endurance_index", "Personal Endurance Index (50 = the runner's own baseline)", f"{en['index']['value']}", en["index"]["value"])
+    if cmp and cmp["current"]["source_id"] == sid and cmp["previous"].get("moving_s"):
+        b.fact("comparison_duration", "moving time of the earlier comparison run", rp.fmt_duration_s(cmp["previous"]["moving_s"]),
+               cmp["previous"]["moving_s"])
     # The app's own checked reading of the run, as the model's ground truth
     from . import run_checks
     checks = run_checks.build(conn, source, r)
@@ -267,6 +312,26 @@ def claims_fade(text: str) -> bool:
     return False
 
 
+OVERREACH = (
+    (re.compile(r"\bendurance\b[^.]{0,40}\b(improv|increas|grew|gain)\w*\s+by\b|\b(improv|increas)\w*[^.]{0,30}\bendurance\b[^.]{0,15}\bby\b", re.I),
+     "an endurance change as a percentage"),
+    (re.compile(r"\b(ready|able|capable|prepared)\b[^.]{0,40}\b(half|marathon|race|longer distance|ultra)\b|\bcould (now )?(run|sustain|hold|manage|finish)\b", re.I),
+     "a prediction of what the runner could now run"),
+    (re.compile(r"\bcadence\b[^.]{0,60}\b(shows?|means?|confirms?|demonstrates?)\b[^.]{0,40}\b(mechanics|form|technique)\b", re.I),
+     "stable cadence read as proof of mechanics"),
+    (re.compile(r"\bnegative (decoupling|drift)\b[^.]{0,60}\b(shows?|means?|confirms?|excellent|great)\b", re.I),
+     "negative decoupling read as excellent endurance"),
+    (re.compile(r"\bvo2[^.]{0,40}\b(wrong|inaccurate|underestimat\w*|incorrect)\b", re.I), "the VO2 max estimate called wrong"),
+    (re.compile(r"\b(muscles?|legs?)\b[^.]{0,30}\bonly (remaining )?limit\w*|\bonly (remaining )?limit\w*[^.]{0,30}\b(muscles?|legs?)\b", re.I),
+     "the muscles as the only limitation"),
+)
+
+
+def overreach(text: str) -> str | None:
+    """Which of the endurance interpretation rules the text breaks, if any."""
+    return next((why for rx, why in OVERREACH if rx.search(text)), None)
+
+
 def validate(raw: str, b: ch.Bundle) -> dict:
     try:
         d = json.loads(raw)
@@ -284,6 +349,10 @@ def validate(raw: str, b: ch.Bundle) -> dict:
                         + [p.get("text") or "" for k in ("went_well", "to_work_on") for p in d[k]]).lower()
         if claims_fade(said):
             raise ch.CoachError("contradicts the pacing analysis: the run started quickly and then held steady; it didn't fade")
+    every = " ".join([d.get("tldr") or "", d.get("summary") or "", nt.get("text") or ""]
+                     + [p.get("text") or "" for k in ("went_well", "to_work_on") for p in d[k]])
+    if why := overreach(every):
+        raise ch.CoachError(f"breaks the endurance interpretation rules: {why}")
     if b.items.get("today:advice", {}).get("intensity_held_back") and nt["direction"] == "harder":
         raise ch.CoachError("next_time: harder while today's advice holds intensity back")
     points = lambda key: [{"text": ch.check_text(p.get("text"), b, f"{key} {k}", 300),  # noqa: E731

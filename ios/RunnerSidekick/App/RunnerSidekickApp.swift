@@ -80,7 +80,7 @@ enum Route: Hashable {
     case journal
     case report(Int)
     case day(String)
-    case readiness, briefing, vo2, race, focus, hrv
+    case readiness, briefing, vo2, race, focus, hrv, endurance
     case score(String)
     case cardio
     case number(String)
@@ -99,6 +99,7 @@ enum Route: Hashable {
         case .readiness: "readiness"
         case .briefing: "briefing"
         case .vo2: "vo2"
+        case .endurance: "endurance"
         case .race: "race"
         case .focus: "focus"
         case .hrv: "hrv"
@@ -241,6 +242,7 @@ struct RouteView: View {
         case .readiness: ReadinessPage()
         case .briefing: BriefingPage()
         case .vo2: Vo2Page()
+        case .endurance: EndurancePage()
         case .hrv: HrvPage()
         case .race: RacePage()
         case .focus: FocusPage()

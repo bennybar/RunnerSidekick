@@ -113,6 +113,13 @@ struct RunIntent: Codable, Equatable {
     var limiter: String?
     var limiter2: String?
     var health: String?
+    /// Where fatigue set in, as the runner said it (km, or seconds of moving time); the server derives the other when it can
+    var fatigueOnsetKm: Double?
+    var fatigueOnsetS: Double?
+    /// comfortable, normal_for_effort, more_demanding, limiting; nil: not reported
+    var breathing: String?
+    /// none, mild, moderate, significant; nil: not reported
+    var legs: String?
 }
 
 struct FocusRun: Codable, Hashable { var date: String; var sourceId: String?; var value: Double?; @D var met: Bool }
@@ -483,6 +490,8 @@ struct PostRunReport: Codable {
     @D var checks: [RunCheck]
     @D var bestEfforts: [String: BestEffort]
     var intent: RunIntent?
+    /// The run as a durability assessment (aerobic, mechanical, late-run, duration, what the runner reported)
+    var sessionDurability: SessionDurability?
 
     var watchName: String { watch ?? "Garmin" }
 }
@@ -982,3 +991,157 @@ struct AppleInfo: Codable {
 }
 struct AppleLatest: Codable { var workout: String?; var night: String? }
 struct AppleCounts: Codable { var workouts: Int?; var nights: Int?; var days: Int? }
+
+// MARK: Endurance
+// Every number is the server's; anything it couldn't assess is nil with a "why". Never filled in here.
+// Keys with a digit: the decoder capitalises after it ("final_10min_pace_s_per_km" -> final10MinPaceSPerKm).
+
+struct SessionDurability: Codable {
+    var version: String?
+    /// good, limited, unsuitable, insufficient
+    var suitability: String?
+    var suitabilityWhy: String?
+    var movingS: Double?
+    var elapsedS: Double?
+    var stopsS: Double?
+    var continuous: Bool?
+    /// Running time after the 10-minute warm-up
+    var eligibleS: Double?
+    var aerobic: DurabilityAerobic?
+    var mechanical: DurabilityMechanical?
+    var lateRun: DurabilityLateRun?
+    var duration: DurabilityDuration?
+    var athlete: DurabilityAthlete?
+    @D var say: [String]
+}
+
+struct DurabilityAerobic: Codable {
+    @D var available: Bool
+    var why: String?
+    var paceHrPct: Double?
+    var powerHrPct: Double?
+    var suitability: String?
+    var suitabilityWhy: String?
+    var perHourPct: Double?
+    @D var windows: [DriftWindow]
+}
+
+struct DriftWindow: Codable, Hashable { var fromMin: Double?; var toMin: Double?; var paceHrPct: Double?; var powerHrPct: Double? }
+
+struct DurabilityMechanical: Codable {
+    @D var available: Bool
+    var why: String?
+    @D var comprehensive: Bool
+    var summary: String?
+    @D var metrics: [MechanicalMetric]
+}
+
+struct MechanicalMetric: Codable, Identifiable {
+    var id: String
+    var label: String?
+    var unit: String?
+    var early: Double?
+    var late: Double?
+    var changePct: Double?
+    @D var speedNormalised: Bool
+    var note: String?
+}
+
+struct DurabilityLateRun: Codable {
+    @D var available: Bool
+    var why: String?
+    var reference: String?
+    var referencePaceSPerKm: Double?
+    /// "final_10min_pace_s_per_km"
+    var final10MinPaceSPerKm: Double?
+    var fadePct: Double?
+    var slowdownSPerKm: Double?
+    /// "final_20pct_fade_pct"
+    var final20PctFadePct: Double?
+    var finishingKick: FinishingKick?
+    /// no_clear_fade, mild_slowing, meaningful_fade, faster_finish
+    var verdict: String?
+    var say: String?
+}
+
+struct FinishingKick: Codable { @D var detected: Bool; var fadeExcludingKickPct: Double? }
+
+struct DurabilityDuration: Codable {
+    var movingS: Double?
+    var continuousS: Double?
+    var longestSteadyS: Double?
+    @D var milestones: [EnduranceMilestone]
+}
+
+/// A duration milestone ("First recorded 10K"): an achievement, kept apart from the physiological trends.
+struct EnduranceMilestone: Codable, Hashable { var id: String?; var title: String; var value: String?; var date: String?; var sourceId: String? }
+
+struct DurabilityAthlete: Codable {
+    var limiter: String?
+    var fatigueOnsetKm: Double?
+    var fatigueOnsetS: Double?
+    var breathing: String?
+    var legs: String?
+    var say: String?
+}
+
+/// GET /v1/endurance: Endurance Progression over weeks, from comparable runs.
+struct Endurance: Codable {
+    var version: String?
+    var asOf: String?
+    /// improving, stable, declining, insufficient
+    var trend: String?
+    /// insufficient, low, medium, high
+    var confidence: String?
+    var statusSay: String?
+    var index: EnduranceIndex?
+    @D var components: [EnduranceComponent]
+    @D var milestones: [EnduranceMilestone]
+    @D var curve: [DurationCurvePoint]
+    var comparison: EnduranceComparison?
+    @D var limitations: [String]
+}
+
+struct EnduranceIndex: Codable {
+    /// Only when enough components have evidence; otherwise nil with `why`
+    var value: Double?
+    var why: String?
+    @D var included: [String]
+    @D var missing: [String]
+    var coveragePct: Double?
+    var confidence: String?
+    var version: String?
+}
+
+struct EnduranceComponent: Codable, Identifiable {
+    var id: String
+    var title: String
+    var trend: String?
+    var confidence: String?
+    var evidence: String?
+    var nRecent: Int?
+    var nBaseline: Int?
+    var device: String?
+}
+
+struct DurationCurvePoint: Codable, Hashable {
+    var bucketMin: Double?
+    var paceSPerKm: Double?
+    var hr: Double?
+    var powerW: Double?
+    var device: String?
+    var n: Int?
+    var latest: String?
+    var confidence: String?
+}
+
+struct EnduranceComparison: Codable {
+    var previous: ComparisonRunPoint?
+    var current: ComparisonRunPoint?
+    /// high, moderate, low, not_comparable
+    var match: String?
+    @D var reasons: [String]
+    var say: String?
+}
+
+struct ComparisonRunPoint: Codable { var date: String?; var movingS: Double?; var paceSPerKm: Double?; var hr: Double?; var powerW: Double? }

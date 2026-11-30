@@ -20,6 +20,7 @@
 		6FA05472E54D844941017FB8 /* Compare.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED1BDB6CA45A5625A91251FF /* Compare.swift */; };
 		77C5E113D68403A3B4656D9B /* Components.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98227F0071DE272556F89909 /* Components.swift */; };
 		7A7748E587690584DC5EC6AB /* RunsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3676EC77EB099BAEEA640FA /* RunsView.swift */; };
+		9252BAD08845D2C180408753 /* Endurance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9F66BF6EB245F3E10CFDAB56 /* Endurance.swift */; };
 		9BABCF77F64330836383FAEC /* Store.swift in Sources */ = {isa = PBXBuildFile; fileRef = A164DBFBB876BA71DF5AD295 /* Store.swift */; };
 		A16D185B4C9BFD1A0D99DCAE /* Fmt.swift in Sources */ = {isa = PBXBuildFile; fileRef = CA35C7C912DE6E556E48A643 /* Fmt.swift */; };
 		A6D69D136BD42B0E0750A182 /* JSON.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F9E1CD613FF10B8242BF52E /* JSON.swift */; };
@@ -51,6 +52,7 @@
 		7F9E1CD613FF10B8242BF52E /* JSON.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSON.swift; sourceTree = "<group>"; };
 		9034663CDEFDD86BC47C3EB3 /* RunnerSidekickApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunnerSidekickApp.swift; sourceTree = "<group>"; };
 		98227F0071DE272556F89909 /* Components.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Components.swift; sourceTree = "<group>"; };
+		9F66BF6EB245F3E10CFDAB56 /* Endurance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Endurance.swift; sourceTree = "<group>"; };
 		A164DBFBB876BA71DF5AD295 /* Store.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Store.swift; sourceTree = "<group>"; };
 		B4CDEDCE490F5967E174A0FD /* HealthSeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthSeed.swift; sourceTree = "<group>"; };
 		C3676EC77EB099BAEEA640FA /* RunsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RunsView.swift; sourceTree = "<group>"; };
@@ -125,6 +127,7 @@
 		5FDEE5C6D17030B61E908D47 /* Today */ = {
 			isa = PBXGroup;
 			children = (
+				9F66BF6EB245F3E10CFDAB56 /* Endurance.swift */,
 				DB32CF7B4907921B67C56FBF /* TodayPages.swift */,
 				1837F53C79311353B2E7E258 /* TodayView.swift */,
 			);
@@ -307,6 +310,7 @@
 				F64A25F3E3FB66AB378FCC37 /* Charts.swift in Sources */,
 				6FA05472E54D844941017FB8 /* Compare.swift in Sources */,
 				77C5E113D68403A3B4656D9B /* Components.swift in Sources */,
+				9252BAD08845D2C180408753 /* Endurance.swift in Sources */,
 				A16D185B4C9BFD1A0D99DCAE /* Fmt.swift in Sources */,
 				E38083F87CFFA102D0A681D2 /* HealthSeed.swift in Sources */,
 				1D326726E73059E7E8B10587 /* HealthSync.swift in Sources */,
@@ -397,7 +401,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.85.0;
+				MARKETING_VERSION = 0.86.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				PRODUCT_NAME = "$(TARGET_NAME)";
@@ -463,7 +467,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 26.0;
-				MARKETING_VERSION = 0.85.0;
+				MARKETING_VERSION = 0.86.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;

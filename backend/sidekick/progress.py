@@ -1,6 +1,6 @@
 """Fitness progress: is aerobic fitness improving, stable or declining? Three independent signals, each from different
 data: Garmin's VO2 max over 4 weeks, your pace at the same heart rate (efficiency, per watch) and heart-rate drift on
-steady runs (durability). Each signal has a direction or says there isn't enough evidence; the verdict needs two
+steady runs (aerobic durability, the same measure as Endurance Progression's). Each signal has a direction or says there isn't enough evidence; the verdict needs two
 signals, and its confidence says how many agree. Not averaged into the fitness number: these don't share a scale."""
 
 from __future__ import annotations
@@ -10,12 +10,10 @@ from statistics import median
 
 from . import reports as rp
 
-PROGRESS_VERSION = "progress-1.4"  # 1.4: efficiency inconclusive within its runs' own spread; 1.3: one moving signal is an early sign; signal agreement; 1.2: distinct dated VO2 readings, efficiency halves must agree, newest revision only; 1.1: a VO2 estimate dip alone never makes "declining"
+PROGRESS_VERSION = "progress-1.5"  # 1.5: the durability signal is Endurance Progression's aerobic durability (one definition, 4 weeks against 4); 1.4: efficiency inconclusive within its runs' own spread; 1.3: one moving signal is an early sign; signal agreement; 1.2: distinct dated VO2 readings, efficiency halves must agree, newest revision only; 1.1: a VO2 estimate dip alone never makes "declining"
 from .analytics.insights import TREND_MEANINGFUL_S_PER_KM_PER_MONTH as EFFICIENCY_S_PER_MONTH  # the efficiency insight's own step
 EFFICIENCY_MIN_RUNS = 6
 EFFICIENCY_MAX_AGE_DAYS = 45   # the trend must reach into the last 6 weeks
-DRIFT_PP = 1.0                 # a change in median drift smaller than this is "stable"
-DRIFT_MIN_RUNS = 3
 VO2_STEP = 0.5                 # a 4-week VO2 change smaller than this is "stable"
 VO2_FRESH_DAYS = 14            # the newer reading must be from the last 2 weeks
 VO2_MIN_GAP_DAYS = 21          # and at least 3 weeks after the older one (two different measurements)
@@ -85,32 +83,17 @@ def efficiency_signal(conn, source: str, today: date) -> dict:
 
 
 def drift_signal(conn, source: str, today: date) -> dict:
-    note = (f"Heart-rate drift (pace:HR decoupling) on steady runs, last 6 weeks against the 6 before; {DRIFT_MIN_RUNS}+ runs in "
-            f"each; under {DRIFT_PP:.0f} point counts as stable. Runs clearly hotter than your usual are left out. Lower drift = efficiency that holds up")
-    from .weather import unusually_hot
-    too_hot = unusually_hot(conn)
-    latest: dict[str, tuple[str, float]] = {}
-    seen: set[str] = set()
-    for r in conn.report.find({"type": "post_run", "body.local_date": {"$gte": (today - timedelta(days=84)).isoformat()}},
-                              {"subject_key": 1, "revision": 1, "body.local_date": 1, "body.decoupling": 1, "body.heat": 1}).sort("revision", -1):
-        if r["subject_key"] in seen:
-            continue  # the newest revision of each run only, eligible or not
-        seen.add(r["subject_key"])
-        dc = r["body"].get("decoupling") or {}
-        if r["subject_key"] in too_hot:
-            continue  # clearly hotter than your usual: heat raises drift, so it would read as lost durability
-        if dc.get("eligible") and dc.get("decoupling_pct") is not None:
-            latest[r["subject_key"]] = (r["body"]["local_date"], dc["decoupling_pct"])
-    cut = (today - timedelta(days=42)).isoformat()
-    now = [v for d, v in latest.values() if d >= cut]
-    before = [v for d, v in latest.values() if d < cut]
-    if len(now) < DRIFT_MIN_RUNS:
-        return signal("drift", "Durability", None, f"Needs {DRIFT_MIN_RUNS} steady runs in 6 weeks ({len(now)} so far)", note)
-    if len(before) < DRIFT_MIN_RUNS:
-        return signal("drift", "Durability", None, f"Aerobic decoupling {median(now):.1f}% on recent steady runs; nothing to compare yet", note)
-    a, b = median(before), median(now)
-    direction = "improving" if b <= a - DRIFT_PP else "declining" if b >= a + DRIFT_PP else "stable"
-    return signal("drift", "Durability", direction, f"Aerobic decoupling {a:.1f}% → {b:.1f}% on steady runs ({len(before)} and {len(now)} runs)", note)
+    """Aerobic durability: one definition with Endurance Progression's aerobic component (endurance.aerobic_component):
+    pace:HR decoupling on comparable steady runs (good measurement suitability), the last 4 weeks against the 4 before."""
+    from . import endurance as en
+    note = (f"Heart-rate drift (pace:HR decoupling) on comparable steady runs (a steady, well-measured effort), compared over "
+            f"the same stretch from minute 10; the last {en.RECENT_DAYS} days against the {en.RECENT_DAYS} before (reaching back "
+            f"to {en.LOOKBACK_DAYS} days when needed), {en.MIN_RECENT}+ runs in each; a change within the runs' own spread (at "
+            f"least {en.MIN_SCALE['aerobic']:.0f} point) is stable. Runs clearly hotter than your usual are left out. Lower drift "
+            "= efficiency that holds up. The same measure as Endurance Progression's aerobic durability")
+    c = en.aerobic_component(conn, source, today)
+    direction = None if c["trend"] == "insufficient" else c["trend"]
+    return signal("drift", "Aerobic durability", direction, c["evidence"], note)
 
 
 def build(conn, source: str, today: date) -> dict:
@@ -127,7 +110,7 @@ def build(conn, source: str, today: date) -> dict:
         agree = sum(s["direction"] == verdict for s in known)
         confidence = "high" if agree >= 3 else "medium" if agree == 2 else "low"
     # One plain line: the agreement, or the tension between the signals
-    names = {"vo2": f"{rp.watch_maker(conn) if conn is not None else 'Garmin'}'s VO₂ estimate", "efficiency": "efficiency", "drift": "durability"}
+    names = {"vo2": f"{rp.watch_maker(conn) if conn is not None else 'Garmin'}'s VO₂ estimate", "efficiency": "efficiency", "drift": "aerobic durability"}
     verb = lambda s: "dipped" if s["id"] == "vo2" and s["direction"] == "declining" else s["direction"]  # noqa: E731
     agree = sum(s["direction"] == verdict for s in known) if verdict != "insufficient" else 0
     if verdict == "insufficient":

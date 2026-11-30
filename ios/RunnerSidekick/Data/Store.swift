@@ -29,6 +29,8 @@ final class Store {
     var insights: Cached<InsightsReport>?
     var weekly: Cached<WeeklyReport>?
     var fitness: Cached<Fitness>?
+    /// Endurance Progression (Fitness page): trends from comparable runs, milestones, the duration curve
+    var endurance: Cached<Endurance>?
     var me: Cached<Me>?
     var focus: Cached<FocusState>?
     var coach: Cached<CoachView>?
@@ -111,6 +113,7 @@ final class Store {
         insights = cached("insights", InsightsReport.self)
         weekly = cached("weekly", WeeklyReport.self)
         fitness = cached("fitness", Fitness.self)
+        endurance = cached("endurance", Endurance.self)
         me = cached("me", Me.self)
         focus = cached("focus", FocusState.self)
         coach = cached("coach", CoachView.self)
@@ -251,7 +254,7 @@ final class Store {
         DiskCache.clear()
         memo = [:]
         Task { await API.shared.forget() }
-        status = nil; today = nil; activities = nil; insights = nil; weekly = nil; fitness = nil; me = nil; focus = nil
+        status = nil; today = nil; activities = nil; insights = nil; weekly = nil; fitness = nil; endurance = nil; me = nil; focus = nil
         coach = nil; routes = nil; numbers = nil; cardio = nil; trophies = nil; compare = nil; settings = nil; settingsRaw = [:]; apple = nil
         trends = [:]; days = [:]; details = [:]; runAis = [:]; journal = []
         if includeCheckins { checkins = [] }
@@ -406,7 +409,8 @@ final class Store {
             g.addTask { try await self.refreshActivities() }
             g.addTask { try await self.refreshInsights() }
             g.addTask { try await self.refreshWeekly(); try await self.refreshFocus() }
-            g.addTask { try await self.refreshFitness() }
+            // An older server has no endurance yet: Fitness still loads
+            g.addTask { try await self.refreshFitness(); try? await self.refreshEndurance() }
             g.addTask { try await self.refreshJournal() }
             for try await _ in g {
                 done += 1
@@ -425,6 +429,7 @@ final class Store {
     func refreshActivities() async throws { activities = try await put("activities", try await API.shared.get("/v1/activities"), [ActivitySummary].self) }
     func refreshInsights() async throws { insights = try await put("insights", try await API.shared.get("/v1/insights"), InsightsReport.self) }
     func refreshFitness() async throws { fitness = try await put("fitness", try await API.shared.get("/v1/fitness"), Fitness.self) }
+    func refreshEndurance() async throws { endurance = try await put("endurance", try await API.shared.get("/v1/endurance"), Endurance.self) }
     func refreshFocus() async throws { focus = try await put("focus", try await API.shared.get("/v1/focus"), FocusState.self) }
     func refreshRoutes() async throws { routes = try await put("routes", try await API.shared.get("/v1/routes"), RoutesReport.self) }
     func refreshNumbers() async throws { numbers = try await put("numbers", try await API.shared.get("/v1/numbers"), TrainingNumbers.self) }
@@ -588,7 +593,11 @@ final class Store {
         func text(_ s: String?) -> String? { s?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty }
         _ = try await API.shared.put("/v1/activities/\(id)/intent", JSON.body([
             "kind": i.kind, "note": text(i.note), "target": text(i.target), "effort": i.effort, "feel": i.feel, "limiter": i.limiter,
-            "limiter2": i.limiter2, "health": i.health, "client_updated_at": Fmt.nowISO()]))
+            "limiter2": i.limiter2, "health": i.health, "client_updated_at": Fmt.nowISO(),
+            "fatigue_onset_km": i.fatigueOnsetKm, "fatigue_onset_s": i.fatigueOnsetS.map { Int($0.rounded()) },
+            "breathing": i.breathing, "legs": i.legs]))
+        // Which optional fatigue answers are used (names only, never the values)
+        if i.fatigueOnsetKm != nil || i.fatigueOnsetS != nil || i.breathing != nil || i.legs != nil { Analytics.track("run_fatigue_reported") }
         try await refreshActivity(id)
         try? await refreshActivities()  // the run now counts as answered
         try await refreshFocus()

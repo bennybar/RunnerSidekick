@@ -228,6 +228,7 @@ def main(argv=None) -> int:
     p = with_user(sub.add_parser("sync", help="sync every connected user (or --user)")); p.add_argument("--loop", action="store_true")
     with_user(sub.add_parser("rebuild-reports"))
     with_user(sub.add_parser("backfill-intensity", help="intensity minutes from stored Garmin day summaries"))
+    with_user(sub.add_parser("vo2-diagnostic", help="read-only report: does Runner Sidekick's VO2 estimate change with elapsed duration?"))
     with_user(sub.add_parser("reprocess-apple", help="redo stored Apple Watch climb, activity minutes and nightly HRV with the current rules"))
     with_user(sub.add_parser("backfill-hrv-detail", help="early, late and per-stage overnight HRV from stored Garmin HRV and sleep"))
     with_user(sub.add_parser("backfill-weather", help="Open-Meteo weather estimates for recent runs that have none"))
@@ -338,6 +339,13 @@ def main(argv=None) -> int:
                 save_day(conn, r["source"], DayBundle(local_date=r["source_key"], observations=obs))
                 days += 1
         print(f"intensity minutes stored for {days} days")
+        return 0
+    if args.cmd == "vo2-diagnostic":
+        from datetime import datetime as _dt
+        from zoneinfo import ZoneInfo
+        from . import vo2_diagnostic
+        conn = connect(ucfg.db_name)
+        print(vo2_diagnostic.markdown(vo2_diagnostic.run_diagnostic(conn, ucfg.source, _dt.now(ZoneInfo(ucfg.timezone)).date())))
         return 0
     if args.cmd == "reprocess-apple":
         # What the phone sent before conversion 2 is redone from what's stored (the phone doesn't resend old data)

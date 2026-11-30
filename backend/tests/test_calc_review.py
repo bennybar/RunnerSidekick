@@ -1138,7 +1138,7 @@ def test_training_numbers_dont_flatter_or_invent(monkeypatch):
     assert all("race" not in b[2].lower() and "build" not in b[2].lower() for b in numbers.FORM_BANDS)
 
 
-def _track(points_xy, lat0=32.08, lon0=34.78, step=5.0):
+def _track(points_xy, lat0=51.48, lon0=-0.01, step=5.0):
     """A GPS track through the given (x, y) metre waypoints, a sample every `step` m: (dist, lat, lon)."""
     import math
     dist, lat, lon, d = [], [], [], 0.0
@@ -1239,7 +1239,7 @@ def test_route_review_regressions():
         assert routes.compare(shape(loop), shape(loop))["confidence"] == "high"
     # A longer detour (200 m off route) still finds its way back along the route
     big = [(0, 0), (400, 0), (400, -100), (600, -100), (600, 0), (1000, 0), (1000, 800), (0, 800), (0, 0)]
-    assert routes.follows(*[routes._xy(s, 32.08, 34.78) for s in (shape(big), shape([(0, 0), (1000, 0), (1000, 800), (0, 800), (0, 0)]))], True) > 0.8
+    assert routes.follows(*[routes._xy(s, 51.48, -0.01) for s in (shape(big), shape([(0, 0), (1000, 0), (1000, 800), (0, 800), (0, 0)]))], True) > 0.8
     # "Different route" works for the run that started the group too
     conn = synced()
     loop = [(0, 0), (1000, 0), (1000, 800), (0, 800), (0, 0)]
