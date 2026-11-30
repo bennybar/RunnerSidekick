@@ -254,7 +254,7 @@ struct EndurancePage: View {
                     ForEach(e.curve, id: \.self) { p in
                         GroupRow(p.bucketMin.map { "\(Fmt.f0($0)) min" } ?? "—", supporting: joined([
                             joined([p.paceSPerKm.map { Fmt.pace($0, units) }, p.hr.map { "\(Fmt.f0($0)) bpm" }, p.powerW.map { "\(Fmt.f0($0)) W" }]) ?? "—",
-                            joined([p.n.map { "\($0) \($0 == 1 ? "run" : "runs")" }, p.device, p.latest.map { "latest \(Fmt.shortDate($0))" },
+                            joined([p.n.map { "\($0) \($0 == 1 ? "run" : "runs")" }, p.device.map { "power from \($0)" }, p.latest.map { "latest \(Fmt.shortDate($0))" },
                                     confidenceWord(p.confidence)?.lowercased()])], "\n"))
                     }
                 }

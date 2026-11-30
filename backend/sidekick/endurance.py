@@ -1263,8 +1263,9 @@ def comparison(rows: list[dict]) -> dict | None:
                 dw = 100 * (c["power_w"] / p["power_w"] - 1)
                 line += f", with {abs(dw):.0f}% {'higher' if dw > 0 else 'lower'} power"
         say.append(line + ".")
-    if c["hr"] and p["hr"]:
-        dh = c["hr"] - p["hr"]
+    hc, hp = c.get("avg_hr") or c.get("hr"), p.get("avg_hr") or p.get("hr")  # the same heart rate as the reasons
+    if hc and hp:
+        dh = hc - hp
         say.append(f"Average heart rate was {abs(dh):.0f} bpm {'higher' if dh > 0 else 'lower'}." if abs(dh) >= 2 else
                    "Average heart rate was similar.")
     if not same:

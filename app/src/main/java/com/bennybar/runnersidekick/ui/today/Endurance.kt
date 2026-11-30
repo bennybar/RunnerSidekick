@@ -254,7 +254,7 @@ fun EndurancePage(e: Endurance?, units: Units, onBack: () -> Unit) {
                 row(p.bucketMin?.let { "${it.roundToInt()} min" } ?: "—", supporting = listOfNotNull(
                     listOfNotNull(p.paceSPerKm?.let { Format.pace(it, units) }, p.hr?.let { "${it.roundToInt()} bpm" }, p.powerW?.let { "${it.roundToInt()} W" })
                         .joinToString(" · ").ifEmpty { "—" },
-                    listOfNotNull(p.n?.let { "$it ${if (it == 1) "run" else "runs"}" }, p.device, p.latest?.let { "latest ${Format.shortDate(it)}" },
+                    listOfNotNull(p.n?.let { "$it ${if (it == 1) "run" else "runs"}" }, p.device?.let { "power from $it" }, p.latest?.let { "latest ${Format.shortDate(it)}" },
                         confidenceWord(p.confidence)?.lowercase()).joinToString(" · ").ifEmpty { null }).joinToString("\n"))
             }
         }
