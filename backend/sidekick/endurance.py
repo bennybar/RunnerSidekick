@@ -1187,7 +1187,7 @@ def match(cur: dict, prev: dict) -> tuple[str, list[str]]:
             bad.append(f"Hill-adjusted pace {abs(dp):.0f}% {'slower' if dp > 0 else 'faster'}")
     hc, hp = c.get("avg_hr"), p.get("avg_hr")
     if hc and hp:
-        dh = hc - hp
+        dh = rnd(hc, 0) - rnd(hp, 0)  # the whole-bpm figures shown beside it (rounded as side() does), so reasons and sentence agree
         if abs(dh) > COMP_HR_BPM_FAR:
             score -= 2
         elif abs(dh) > COMP_HR_BPM:
@@ -1263,9 +1263,8 @@ def comparison(rows: list[dict]) -> dict | None:
                 dw = 100 * (c["power_w"] / p["power_w"] - 1)
                 line += f", with {abs(dw):.0f}% {'higher' if dw > 0 else 'lower'} power"
         say.append(line + ".")
-    hc, hp = c.get("avg_hr") or c.get("hr"), p.get("avg_hr") or p.get("hr")  # the same heart rate as the reasons
-    if hc and hp:
-        dh = hc - hp
+    if c["hr"] and p["hr"]:
+        dh = c["hr"] - p["hr"]  # already whole bpm (side()), as the reasons count it
         say.append(f"Average heart rate was {abs(dh):.0f} bpm {'higher' if dh > 0 else 'lower'}." if abs(dh) >= 2 else
                    "Average heart rate was similar.")
     if not same:
