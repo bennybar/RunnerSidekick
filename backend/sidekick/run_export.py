@@ -222,7 +222,15 @@ def session_durability_md(sd: dict | None, said: dict) -> list[str]:
     """## Session durability: the run's own observations (Runner Sidekick), with what's missing said as missing."""
     if not sd:
         return []
-    out = ["## Session durability", f"Assessment suitability: **{sd['suitability'].capitalize()}**"
+    sc = sd.get("score") or {}
+    out = ["## Session durability"]
+    if sc.get("value") is not None:
+        out.append(f"Durability score: **{sc['value']}/100**" + (" (provisional)" if sc["provisional"] else "") + f": {sc['summary']}  ")
+        out.append("Parts: " + " · ".join(f"{p['title']} {p['score']} ({p['detail']}, weight {p['weight']:.0%})" for p in sc["parts"])
+                   + (f"; {sc['why']}" if sc.get("why") else "") + "  ")
+    elif sc.get("summary"):
+        out.append(sc["summary"] + "  ")
+    out += [f"Assessment suitability: **{sd['suitability'].capitalize()}**"
            + (f" ({sd['suitability_why']})" if sd.get("suitability_why") else "") + "  "]
     if sd.get("eligible_s") is not None:
         out.append(f"Eligible duration after the 10-minute warm-up: **{clock(sd['eligible_s'])}**  ")
@@ -296,9 +304,10 @@ def endurance_md(e: dict) -> list[str]:
            f"Overall trend: **{e['trend'] if e['trend'] != 'insufficient' else 'insufficient data'}** · Confidence: "
            f"**{words[e['confidence']]}**  ", e["status_say"] + "  ", ""]
     ix = e["index"]
-    out.append("Personal Endurance Index: " + (f"**{ix['value']}** (50 = your own baseline; components "
-               f"{', '.join(ix['included'])}; coverage {ix['coverage_pct']}%; {ix['version']}; an app heuristic, not a "
-               "physiological score)" if ix["value"] is not None else f"insufficient data. {ix['why']}") + "  ")
+    out.append("Endurance score: " + (f"**{ix['value']}/100**" + (" (provisional)" if ix.get("provisional") else "")
+               + f": {ix['summary']} (50 = your own baseline; components {', '.join(ix['included'])}; coverage "
+               f"{ix['coverage_pct']}%; {ix['version']}; an app heuristic, not a physiological score)"
+               + (f" {ix['why']}" if ix.get("why") else "") if ix["value"] is not None else f"insufficient data. {ix['why']}") + "  ")
     out += ["", "| Component | Trend | Confidence | Evidence |", "|---|---|---|---|"]
     out += [f"| {c['title']} | {c['trend'] if c['trend'] != 'insufficient' else 'insufficient data'} | {words[c['confidence']]} | "
             f"{c['evidence']}{' (' + c['device'] + ')' if c.get('device') and c['id'] == 'mechanical' else ''} |" for c in e["components"]]

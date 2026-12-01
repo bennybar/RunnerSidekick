@@ -1013,6 +1013,25 @@ struct SessionDurability: Codable {
     var duration: DurabilityDuration?
     var athlete: DurabilityAthlete?
     @D var say: [String]
+    /// This run's durability score, 1–100, with a one-line summary
+    var score: DurabilityScore?
+}
+
+/// A 1–100 score from the server: nil value with `why`/`summary` when it can't be scored; provisional when partial.
+struct DurabilityScore: Codable {
+    var value: Double?
+    @D var provisional: Bool
+    var summary: String?
+    var why: String?
+    @D var parts: [ScorePart]
+}
+
+struct ScorePart: Codable, Hashable {
+    var id: String
+    var title: String
+    var score: Double?
+    var weight: Double?
+    var detail: String?
 }
 
 struct DurabilityAerobic: Codable {
@@ -1111,6 +1130,9 @@ struct EnduranceIndex: Codable {
     var coveragePct: Double?
     var confidence: String?
     var version: String?
+    /// From fewer components than a full score needs (`why` says which)
+    @D var provisional: Bool
+    var summary: String?
 }
 
 struct EnduranceComponent: Codable, Identifiable {

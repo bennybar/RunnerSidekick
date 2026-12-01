@@ -6,7 +6,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -85,10 +90,49 @@ private fun num(v: Double?): String {
 
 private fun pct(v: Double?) = v?.let { "%.1f%%".format(it) } ?: "—"
 
-/** The run as a durability assessment, after the aerobic decoupling card: what it could and couldn't assess.
- *  [decouplingShown]: pace:HR and power:HR are already on the decoupling card above, so they aren't repeated. */
+/** A 1–100 score as a headline: the number out of 100, "Provisional" when partial, and its one-line summary. */
+@Composable
+internal fun ScoreHeadline(title: String, value: Double?, provisional: Boolean, summary: String?) {
+    Text(title, style = MaterialTheme.typography.titleSmall)
+    if (value != null) Row(verticalAlignment = Alignment.Bottom) {
+        BigValue(value.roundToInt().toString(), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold))
+        Text("/100", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
+        if (provisional) { Spacer(Modifier.width(12.dp)); Column(Modifier.padding(bottom = 6.dp)) { VerdictChip("info", label = "Provisional") } }
+    }
+    summary?.let { Text(it, style = MaterialTheme.typography.bodyLarge) }
+}
+
+/** The run's durability as a 1–100 score with its one-line summary; tap for the whole assessment. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SessionDurabilityCard(sd: SessionDurability, decouplingShown: Boolean, units: Units) {
+    var open by remember { mutableStateOf(false) }
+    Tile(tint = Tint.BLUE, onClick = { open = true }, spacing = 6.dp) {
+        ScoreHeadline("Session durability", sd.score?.value, sd.score?.provisional == true, sd.score?.summary ?: sd.say.firstOrNull())
+        Text("Tap for the full assessment", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+    if (open) ModalBottomSheet(onDismissRequest = { open = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 32.dp).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            sd.score?.takeIf { it.parts.isNotEmpty() || it.why != null }?.let { sc ->
+                Group(title = "How the score is made", tint = Tint.BLUE) {
+                    sc.parts.forEach { p ->
+                        row(p.title, supporting = listOfNotNull(p.detail, p.weight?.let { "weight ${(it * 100).roundToInt()}%" }).joinToString(" · ").ifEmpty { null },
+                            trailing = { Text(p.score?.roundToInt()?.toString() ?: "—", style = MaterialTheme.typography.titleMedium) })
+                    }
+                    sc.why?.let { row("Provisional", supporting = it.replaceFirstChar(Char::uppercase) + ".") }
+                }
+            }
+            SessionDurabilityDetail(sd, decouplingShown, units)
+        }
+    }
+}
+
+/** The run as a durability assessment: what it could and couldn't assess.
+ *  [decouplingShown]: pace:HR and power:HR are already on the decoupling card, so they aren't repeated. */
+@Composable
+fun SessionDurabilityDetail(sd: SessionDurability, decouplingShown: Boolean, units: Units) {
     val cs = MaterialTheme.colorScheme
     var windows by remember { mutableStateOf(false) }
     Group(title = "Session durability", tint = Tint.BLUE) {
@@ -159,28 +203,11 @@ fun SessionDurabilityCard(sd: SessionDurability, decouplingShown: Boolean, units
  *  components and the latest milestone. Tap for the evidence. */
 @Composable
 fun EnduranceCard(e: Endurance, onOpen: () -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Tile(tint = Tint.BLUE, onClick = onOpen, spacing = 8.dp) {
-        Text("Endurance progression", style = MaterialTheme.typography.titleSmall)
-        Text(listOfNotNull(trendChip(e.trend).second.takeIf { e.trend != null && e.trend != "insufficient" } ?: "Not enough evidence yet",
-            confidenceWord(e.confidence).takeIf { e.confidence != "insufficient" }).joinToString(" · "),
-            style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        e.statusSay?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant) }
-        e.index?.value?.let { v -> Text("Personal Endurance Index ${v.roundToInt()}", style = MaterialTheme.typography.titleMedium) }
-        e.components.forEach { c ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(c.title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                Text(trendChip(c.trend).second, style = MaterialTheme.typography.labelLarge)
-            }
-        }
-        latestMilestone(e)?.let { m ->
-            Text("Latest milestone: ${m.title}" + (m.value?.let { " · $it" } ?: ""), style = MaterialTheme.typography.bodyMedium)
-        }
-        Text("Tap for the evidence", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
+    Tile(tint = Tint.BLUE, onClick = onOpen, spacing = 6.dp) {
+        ScoreHeadline("Endurance", e.index?.value, e.index?.provisional == true, e.index?.summary ?: e.statusSay)
+        Text("Tap for the full explanation", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
-
-private fun latestMilestone(e: Endurance) = e.milestones.maxByOrNull { it.date ?: "" }
 
 /** The full Endurance Progression: trend and confidence, the index (or why there's none), each component with its
  *  evidence, milestones, the comparison run, the duration curve as a table, and what remains unknown. */
@@ -203,12 +230,12 @@ fun EndurancePage(e: Endurance?, units: Units, onBack: () -> Unit) {
         }
         e.index?.let { ix ->
             Tile(tint = Tint.BLUE, spacing = 6.dp) {
-                Text("Personal Endurance Index", style = MaterialTheme.typography.titleSmall)
+                ScoreHeadline("Endurance score", ix.value, ix.provisional, ix.summary)
                 if (ix.value != null) {
-                    BigValue(ix.value.roundToInt().toString(), style = MaterialTheme.typography.displaySmall.copy(fontWeight = FontWeight.Bold))
                     Text(listOfNotNull(confidenceWord(ix.confidence), ix.coveragePct?.let { "${it.roundToInt()}% of the components" }).joinToString(" · "),
                         style = MaterialTheme.typography.bodyMedium)
-                    Text("Against your own baseline, not other runners.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
+                    if (ix.provisional) ix.why?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+                    Text("1–100; 50 is your own baseline, not other runners.", style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant)
                 } else Text("Not calculated: " + (ix.why ?: "not enough evidence yet") + ".".takeIf { ix.why?.endsWith(".") != true }.orEmpty(),
                     style = MaterialTheme.typography.bodyMedium)
                 if (ix.missing.isNotEmpty()) Text("Missing: " + ix.missing.joinToString(", ") { componentName(e, it) },

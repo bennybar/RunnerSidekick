@@ -3,6 +3,7 @@ package com.bennybar.runnersidekick
 import com.bennybar.runnersidekick.data.remote.ActivityDetail
 import com.bennybar.runnersidekick.data.remote.Endurance
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -32,5 +33,17 @@ class RealServerResponsesTest {
         assertEquals(4, e.components.size)
         assertNotNull(e.trend)
         assertNotNull(e.index)
+    }
+
+    @Test fun scoresDecode() {
+        val o = json.parseToJsonElement(read("scores.json")).jsonObject
+        val run = json.decodeFromJsonElement(com.bennybar.runnersidekick.data.remote.DurabilityScore.serializer(), o.getValue("run"))
+        assertEquals(78.0, run.value)
+        assertEquals(4, run.parts.size)
+        assertTrue(run.summary!!.startsWith("Held up well"))
+        val ix = json.decodeFromJsonElement(com.bennybar.runnersidekick.data.remote.EnduranceIndex.serializer(), o.getValue("index"))
+        assertTrue(ix.provisional)
+        assertEquals(65.0, ix.value)
+        assertTrue(ix.summary!!.startsWith("Above your baseline"))
     }
 }

@@ -400,11 +400,52 @@ def test_index_needs_three_components_and_says_why():
              {"id": "duration", "trend": "improving", "normalized_change": 1.4, "confidence": "low"},
              {"id": "late_run", "trend": "insufficient", "normalized_change": None, "confidence": "insufficient"}]
     ix = en.personal_index({c["id"]: c for c in comps}, comps, "improving", "low")
-    assert ix["value"] is None and ix["included"] == ["aerobic", "duration"] and ix["missing"] == ["mechanical", "late_run"]
+    # Two components: a provisional score, low confidence, saying what it's from and what a full score needs
+    assert ix["value"] == round((54 * 0.30 + 78 * 0.25) / 0.55) and ix["provisional"] and ix["confidence"] == "low"
+    assert ix["included"] == ["aerobic", "duration"] and ix["missing"] == ["mechanical", "late_run"]
     assert ix["coverage_pct"] == 55 and "3 components" in ix["why"] and "70%" in ix["why"]
+    assert ix["summary"] == "Above your baseline: sustainable duration improving."
     comps[3].update(trend="stable", normalized_change=-0.3, confidence="medium")
     ix = en.personal_index({c["id"]: c for c in comps}, comps, "stable", "medium")
-    assert ix["coverage_pct"] == 75 and ix["value"] == round((52 * 0.30 + 64 * 0.25 + 47 * 0.20) / 0.75)
+    assert ix["coverage_pct"] == 75 and ix["value"] == round((54 * 0.30 + 78 * 0.25 + 44 * 0.20) / 0.75)
+    assert not ix["provisional"] and ix["why"] is None
+    # The scale reaches 1–100: far beyond the baseline either way clips inside it
+    for c in comps:
+        if c["normalized_change"] is not None:
+            c["normalized_change"] = 9.0
+    assert en.personal_index({c["id"]: c for c in comps}, comps, "improving", "high")["value"] == 99
+    for c in comps:
+        if c["normalized_change"] is not None:
+            c["normalized_change"] = -9.0
+    ix = en.personal_index({c["id"]: c for c in comps}, comps, "declining", "high")
+    assert ix["value"] == 1 and ix["summary"].startswith("Well below your baseline")
+    # No component with a trend: no number at all
+    for c in comps:
+        c.update(trend="insufficient", normalized_change=None)
+    ix = en.personal_index({c["id"]: c for c in comps}, comps, "insufficient", "insufficient")
+    assert ix["value"] is None and ix["confidence"] == "insufficient"
+
+
+def test_run_score_anchors_parts_and_summary():
+    aer = {"available": True, "pace_hr_pct": 4.53}
+    late = {"available": True, "value": 5.2, "slowdown_s_per_km": 18}
+    mech = {"available": True, "value": 0.1}
+    b = {"longest_steady_s": 2520}
+    sc = en.run_score("good", False, False, aer, mech, late, True, b)
+    # aerobic 100 − 7×2.53 = 82, late 100 − 8×4.2 = 66, duration 42/60 = 70, form 100
+    assert [p["score"] for p in sc["parts"]] == [82, 66, 70, 100]
+    assert sc["value"] == round(0.35 * 82 + 0.30 * 66 + 0.20 * 70 + 0.15 * 100) and not sc["provisional"]
+    assert sc["summary"] == "Held up well: the final 10 minutes were 18 s/km slower."
+    # Short run with no late or form data: provisional, from what it has
+    sc = en.run_score("insufficient", False, False, {"available": False}, {"available": False}, {"available": False}, False,
+                      {"longest_steady_s": 900})
+    assert sc["value"] == 25 and sc["provisional"] and "steady duration only" in sc["why"]
+    # A flawless long run scores 100; walking and intervals get no number
+    sc = en.run_score("good", False, False, {"available": True, "pace_hr_pct": -1.0}, {"available": True, "value": 0.5},
+                      {"available": True, "value": 0.0, "slowdown_s_per_km": 0}, True, {"longest_steady_s": 4000})
+    assert sc["value"] == 100 and sc["summary"] == "Held up very well: drift, pace and form all held."
+    assert en.run_score("unsuitable", True, False, aer, mech, late, False, b)["value"] is None
+    assert en.run_score("unsuitable", False, True, aer, mech, late, False, b)["value"] is None
 
 
 # ---------------------------------------------------------------- tests 14, 17 and the history as a whole

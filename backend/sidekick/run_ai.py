@@ -220,6 +220,11 @@ def bundle(conn, source: str, sid: str, today: date) -> ch.Bundle:
         if late["available"]:
             item["late_slowdown"] = b.fact("late_slowdown", "hill-adjusted final 10 minutes against the first eligible 10 (s/km, positive = slower)",
                                            f"{late['slowdown_s_per_km']:+d} s/km", late["slowdown_s_per_km"])
+        sc = sd.get("score") or {}
+        if sc.get("value") is not None:
+            item["score_summary"] = sc["summary"]
+            item["score"] = b.fact("durability_score", "this run's durability score, 1–100 (app heuristic from absolute anchors"
+                                   + ("; provisional" if sc["provisional"] else "") + ")", f"{sc['value']}", sc["value"])
         for m in du["milestones"]:
             b.fact(f"milestone_{m['id']}", m["title"].lower(), m["value"], m["value"])
         b.item("run:durability", "session_durability", **item)
@@ -231,7 +236,8 @@ def bundle(conn, source: str, sid: str, today: date) -> ch.Bundle:
            comparison_match=(cmp or {}).get("match"), comparison_reasons=(cmp or {}).get("reasons"),
            comparison_is_this_run=bool(cmp and cmp["current"]["source_id"] == sid), limitations=en["limitations"][:3])
     if en["index"]["value"] is not None:
-        b.fact("endurance_index", "Personal Endurance Index (50 = the runner's own baseline)", f"{en['index']['value']}", en["index"]["value"])
+        b.fact("endurance_index", "Endurance score, 1–100 (50 = the runner's own baseline" + ("; provisional" if en["index"].get("provisional") else "")
+               + ")", f"{en['index']['value']}", en["index"]["value"])
     if cmp and cmp["current"]["source_id"] == sid and cmp["previous"].get("moving_s"):
         b.fact("comparison_duration", "moving time of the earlier comparison run", rp.fmt_duration_s(cmp["previous"]["moving_s"]),
                cmp["previous"]["moving_s"])

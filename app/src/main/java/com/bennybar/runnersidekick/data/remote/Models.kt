@@ -540,7 +540,19 @@ data class SessionDurability(
     val duration: DurabilityDuration? = null,
     val athlete: DurabilityAthlete? = null,
     val say: List<String> = emptyList(),
+    /** This run's durability score, 1–100, with a one-line summary */
+    val score: DurabilityScore? = null,
 )
+
+/** A 1–100 score from the server: null value with [why]/[summary] when it can't be scored; provisional when partial. */
+@Serializable
+data class DurabilityScore(
+    val value: Double? = null, val provisional: Boolean = false, val summary: String? = null, val why: String? = null,
+    val parts: List<ScorePart> = emptyList(),
+)
+
+@Serializable
+data class ScorePart(val id: String, val title: String, val score: Double? = null, val weight: Double? = null, val detail: String? = null)
 
 @Serializable
 data class DurabilityAerobic(
@@ -628,6 +640,8 @@ data class EnduranceIndex(
     /** Only when enough components have evidence; otherwise null with [why] */
     val value: Double? = null, val why: String? = null, val included: List<String> = emptyList(), val missing: List<String> = emptyList(),
     @SerialName("coverage_pct") val coveragePct: Double? = null, val confidence: String? = null, val version: String? = null,
+    /** From fewer components than a full score needs ([why] says which) */
+    val provisional: Boolean = false, val summary: String? = null,
 )
 
 @Serializable

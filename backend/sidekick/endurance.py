@@ -31,9 +31,9 @@ from . import reports as rp
 from .analytics import running as rn
 from .connectors.base import Samples
 
-SESSION_VERSION = "session-durability-1.0"
+SESSION_VERSION = "session-durability-1.1"  # 1.1: a 1–100 run score with a one-line summary
 ENDURANCE_VERSION = "endurance-1.0"
-INDEX_VERSION = "endurance-index-1.0"
+INDEX_VERSION = "endurance-index-2.0"  # 2.0: 1–100 (20 points per robust unit), a provisional score from fewer components, a summary
 
 # ---------------------------------------------------------------- eligibility (engineering defaults)
 WARMUP_S = rn.WARMUP_EXCLUDE_S          # 600 s: the existing warm-up exclusion (moving time)
@@ -111,8 +111,22 @@ LEVELS = ("insufficient", "low", "medium", "high")
 INDEX_WEIGHTS = {"aerobic": 0.30, "mechanical": 0.25, "duration": 0.25, "late_run": 0.20}
 INDEX_MIN_COMPONENTS = 3
 INDEX_MIN_COVERAGE = 0.70
-INDEX_POINTS_PER_Z = 10.0               # 50 = your baseline; each robust standard unit moves a component 10 points
-INDEX_Z_CLIP = 2.5                      # ...clipped at ±2.5 (component scores stay within 25–75)
+INDEX_POINTS_PER_Z = 20.0               # 50 = your baseline; each robust standard unit moves a component 20 points
+INDEX_Z_CLIP = 2.45                     # ...clipped at ±2.45 (component scores stay within 1–99)
+INDEX_BANDS = ((75, "Well above your baseline"), (58, "Above your baseline"), (43, "At your baseline"),
+               (26, "Below your baseline"), (0, "Well below your baseline"))  # score → the summary's opening words
+
+# Run score (1–100, this run on its own, absolute anchors; no history): each part scores 100 up to its free allowance,
+# then loses points per % beyond it; duration scores its share of an hour of steady running
+RUN_WEIGHTS = {"aerobic": 0.35, "late_run": 0.30, "duration": 0.20, "mechanical": 0.15}
+RUN_AEROBIC_FREE_PCT, RUN_AEROBIC_PER_PCT = 2.0, 7.0      # pace:HR drift: ≤2% → 100, 5% → 79, 10% → 44
+RUN_LATE_FREE_PCT, RUN_LATE_PER_PCT = 1.0, 8.0            # hill-adjusted late fade: ≤1% → 100, 3% → 84, 5% → 68
+RUN_MECH_FREE_PCT, RUN_MECH_PER_PCT = 1.0, 10.0           # mean speed-normalised form change: ≤1% → 100, 3% → 80
+RUN_DURATION_FULL_S = 3600.0                              # longest steady segment: 60 min → 100, 30 min → 50
+RUN_PART_GOOD = 70                                        # a part under this is named in the summary as the weak point
+RUN_MIN_PARTS = 3                                         # fewer parts (or a run not "good" to assess) → provisional
+RUN_BANDS = ((80, "Held up very well"), (65, "Held up well"), (50, "Some fade late on"), (35, "A clear fade"),
+             (0, "A strong fade"))
 INDEX_CORR_LIMIT = 0.7                  # aerobic and late-run observations this correlated (6+ runs with both) share a
 INDEX_CORR_MIN_PAIRS = 6                # phenomenon: the late-run weight is halved so it isn't counted twice
 INDEX_CORR_WEIGHT_FACTOR = 0.5
@@ -718,6 +732,61 @@ def athlete_block(intent: dict | None, obs: dict, splits: list | None, details: 
     return out
 
 
+def clamp_score(v: float) -> int:
+    return int(max(1, min(100, round(v))))
+
+
+def run_score(suit: str, structured: bool, walking: bool, aer: dict, mech: dict, late: dict, late_comparable: bool,
+              b: dict) -> dict:
+    """This run's durability score, 1–100, from absolute anchors (RUN_* above): aerobic drift, late-run fade, steady
+    duration and form change, weighted over the parts the run has. None for walking or interval sessions; provisional
+    when fewer than RUN_MIN_PARTS parts or the run wasn't a good durability assessment."""
+    out = {"value": None, "provisional": False, "summary": None, "why": None, "parts": []}
+    if walking or structured:
+        out["why"] = "walking pace" if walking else "an interval-style session: durability is read from steady running"
+        out["summary"] = f"No durability score: {out['why']}."
+        return out
+    parts = []
+    if aer["available"] and aer["pace_hr_pct"] is not None:
+        d = aer["pace_hr_pct"]
+        parts.append(("aerobic", "Aerobic drift", 100 - RUN_AEROBIC_PER_PCT * max(0.0, d - RUN_AEROBIC_FREE_PCT),
+                      f"{d:.1f}% pace:HR drift", f"heart rate drifted {d:.1f}% against pace"))
+    if late["available"] and late_comparable and late["value"] is not None:
+        f = late["value"]
+        slow = late.get("slowdown_s_per_km")
+        weak = (f"the final 10 minutes were {slow:.0f} s/km slower" if slow and slow > 0 else f"late-run pace {f:.1f}% slower")
+        parts.append(("late_run", "Late-run pace", 100 - RUN_LATE_PER_PCT * max(0.0, f - RUN_LATE_FREE_PCT),
+                      f"{f:.1f}% slower at the end (hill-adjusted)", weak))
+    if b.get("longest_steady_s"):
+        m = b["longest_steady_s"] / 60
+        parts.append(("duration", "Steady duration", 100 * b["longest_steady_s"] / RUN_DURATION_FULL_S,
+                      f"{m:.0f} min steady", f"only {m:.0f} min of steady running"))
+    if mech["available"] and mech["value"] is not None:
+        v = mech["value"]
+        parts.append(("mechanical", "Form", 100 - RUN_MECH_PER_PCT * max(0.0, v - RUN_MECH_FREE_PCT),
+                      f"{v:.1f}% form change", f"cadence and stride changed {v:.1f}% late"))
+    if not parts:
+        out["why"] = "no steady running long enough to score"
+        out["summary"] = "No durability score: not enough steady running."
+        return out
+    scored = [(k, title, clamp_score(v), detail, weak) for k, title, v, detail, weak in parts]
+    total = sum(RUN_WEIGHTS[k] for k, *_ in scored)
+    out["value"] = clamp_score(sum(sc * RUN_WEIGHTS[k] for k, _, sc, _, _ in scored) / total)
+    out["parts"] = [{"id": k, "title": t, "score": sc, "weight": round(RUN_WEIGHTS[k] / total, 2), "detail": d}
+                    for k, t, sc, d, _ in scored]
+    out["provisional"] = len(scored) < RUN_MIN_PARTS or suit != "good"
+    if out["provisional"]:
+        missing = [t for k, t in (("aerobic", "aerobic drift"), ("late_run", "late-run pace"),
+                                                   ("duration", "steady duration"), ("mechanical", "form"))
+                   if k not in {x[0] for x in scored}]
+        out["why"] = "from " + ", ".join(x[1].lower() for x in scored) + (f" only (no {', '.join(missing)})" if missing else "") + \
+                     ("" if suit == "good" else f"; assessment {suit}")
+    label = next(w for lo, w in RUN_BANDS if out["value"] >= lo)
+    weakest = min(scored, key=lambda x: x[2])
+    out["summary"] = f"{label}: " + (weakest[4] if weakest[2] < RUN_PART_GOOD else "drift, pace and form all held") + "."
+    return out
+
+
 def session(conn, source: str, a: dict, intent: dict | None = None, heat: dict | None = None, hrq: dict | None = None,
             splits: list | None = None, details: list | None = None) -> dict:
     """The contract's `session_durability` for one run's report."""
@@ -757,6 +826,7 @@ def session(conn, source: str, a: dict, intent: dict | None = None, heat: dict |
                      "milestones": [{k: m[k] for k in ("id", "title", "value")} for m in hist]},
         "athlete": athlete_block(intent, obs, splits, details),
     }
+    out["score"] = run_score(suit, structured, b["walking"], aer, mech, late, late_comparable, b)
     say = [f"Assessment suitability: {suit}" + (f": {why}" if why else "") + "."]
     if aer["available"]:
         say.append(f"Pace:HR drift {aer['pace_hr_pct']:.1f}%" + (f", power:HR {aer['power_hr_pct']:.1f}%" if aer["power_hr_pct"] is not None else "")
@@ -1127,13 +1197,22 @@ def personal_index(comps: dict, components: list[dict], overall: str, conf: str)
            "confidence": conf if included else "insufficient", "version": INDEX_VERSION,
            "weights": {k: round(v, 3) for k, v in weights.items()}, "component_scores": scores,
            "aerobic_late_correlation": round(corr, 2) if corr is not None else None}
-    if len(included) < INDEX_MIN_COMPONENTS or coverage < INDEX_MIN_COVERAGE - 1e-9:
-        out["why"] = (f"Building your endurance baseline: the index needs {INDEX_MIN_COMPONENTS} components with a trend and "
-                      f"{INDEX_MIN_COVERAGE:.0%} of the weight; {len(included)} available"
-                      + (f" ({', '.join(TITLES[k].lower() for k in included)}, {coverage:.0%})" if included else "") + ".")
+    out["provisional"] = False
+    if not included:
+        out["why"] = "Building your endurance baseline: no component has enough comparable runs yet."
         out["confidence"] = "insufficient"
+        out["summary"] = "Building your baseline: no score yet."
         return out
-    out["value"] = round(sum(scores[k] * weights[k] for k in included) / sum(weights[k] for k in included))
+    out["value"] = clamp_score(sum(scores[k] * weights[k] for k in included) / sum(weights[k] for k in included))
+    if len(included) < INDEX_MIN_COMPONENTS or coverage < INDEX_MIN_COVERAGE - 1e-9:
+        out["provisional"] = True
+        out["confidence"] = "low"
+        out["why"] = (f"Provisional: from {', '.join(TITLES[k].lower() for k in included)} only ({coverage:.0%} of the weight); "
+                      f"a full score needs {INDEX_MIN_COMPONENTS} components and {INDEX_MIN_COVERAGE:.0%}.")
+    band = next(w for lo, w in INDEX_BANDS if out["value"] >= lo)
+    moving = [f"{TITLES[c['id']].lower()} {c['trend']}" for c in components if c["trend"] in ("improving", "declining")]
+    out["summary"] = f"{band}: " + ("; ".join(moving) if moving else
+                                    "every measured component stable" if len(included) > 1 else f"{TITLES[included[0]].lower()} stable") + "."
     return out
 
 

@@ -65,9 +65,63 @@ private func joined(_ parts: [String?], _ sep: String = " · ") -> String? {
     return p.isEmpty ? nil : p.joined(separator: sep)
 }
 
-/// The run as a durability assessment, after the aerobic decoupling card: what it could and couldn't assess.
-/// `decouplingShown`: pace:HR and power:HR are already on the decoupling card above, so they aren't repeated.
+/// A 1–100 score as a headline: the number out of 100, "Provisional" when partial, and its one-line summary.
+struct ScoreHeadline: View {
+    var title: String
+    var value: Double?
+    var provisional: Bool
+    var summary: String?
+    var body: some View {
+        Text(title).font(Typo.titleSmall)
+        if let v = value {
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                BigValue(value: Fmt.f0(v), font: Typo.displaySmall)
+                Text("/100").font(Typo.titleMedium).foregroundStyle(Palette.onSurfaceVariant)
+                if provisional { VerdictChip(verdict: "info", label: "Provisional").padding(.leading, 8) }
+            }
+        }
+        if let s = summary { Text(s).font(Typo.bodyLarge) }
+    }
+}
+
+/// The run's durability as a 1–100 score with its one-line summary; tap for the whole assessment.
 struct SessionDurabilityCard: View {
+    var sd: SessionDurability
+    var decouplingShown: Bool
+    @State private var open = false
+
+    var body: some View {
+        Tile(tint: .blue, spacing: 6, onTap: { open = true }) {
+            ScoreHeadline(title: "Session durability", value: sd.score?.value, provisional: sd.score?.provisional ?? false,
+                          summary: sd.score?.summary ?? sd.say.first)
+            Text("Tap for the full assessment").font(Typo.labelMedium).foregroundStyle(Palette.onSurfaceVariant)
+        }
+        .foregroundStyle(Palette.onSurface)
+        .sheet(isPresented: $open) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let sc = sd.score, !sc.parts.isEmpty || sc.why != nil {
+                        CardGroup(title: "How the score is made", tint: .blue) {
+                            ForEach(sc.parts, id: \.self) { p in
+                                GroupRow(headline: p.title, supporting: joined([p.detail, p.weight.map { "weight \(Fmt.f0($0 * 100))%" }])) {
+                                    Text(p.score.map { Fmt.f0($0) } ?? "—").font(Typo.titleMedium)
+                                }
+                            }
+                            if let w = sc.why { GroupRow("Provisional", supporting: Fmt.capitalized(w) + ".") }
+                        }
+                    }
+                    SessionDurabilityDetail(sd: sd, decouplingShown: decouplingShown)
+                }
+                .padding(16)
+            }
+            .presentationDragIndicator(.visible)
+        }
+    }
+}
+
+/// The run as a durability assessment: what it could and couldn't assess.
+/// `decouplingShown`: pace:HR and power:HR are already on the decoupling card, so they aren't repeated.
+struct SessionDurabilityDetail: View {
     var sd: SessionDurability
     var decouplingShown: Bool
     @State private var windows = false
@@ -158,22 +212,10 @@ struct EnduranceCard: View {
     var e: Endurance
     var onOpen: () -> Void
     var body: some View {
-        Tile(tint: .blue, spacing: 8, onTap: onOpen) {
-            Text("Endurance progression").font(Typo.titleSmall)
-            Text(joined([e.trend != nil && e.trend != "insufficient" ? trendChip(e.trend).label : "Not enough evidence yet",
-                         e.confidence == "insufficient" ? nil : confidenceWord(e.confidence)]) ?? "").font(Typo.titleLarge)
-            if let s = e.statusSay { Text(s).font(Typo.bodyMedium).foregroundStyle(Palette.onSurfaceVariant) }
-            if let v = e.index?.value { Text("Personal Endurance Index \(Fmt.f0(v))").font(Typo.titleMedium) }
-            ForEach(e.components) { c in
-                HStack {
-                    Text(c.title).font(Typo.bodyMedium).frame(maxWidth: .infinity, alignment: .leading)
-                    Text(trendChip(c.trend).label).font(Typo.labelLarge)
-                }
-            }
-            if let m = e.milestones.max(by: { ($0.date ?? "") < ($1.date ?? "") }) {
-                Text("Latest milestone: \(m.title)" + (m.value.map { " · \($0)" } ?? "")).font(Typo.bodyMedium)
-            }
-            Text("Tap for the evidence").font(Typo.labelMedium).foregroundStyle(Palette.onSurfaceVariant)
+        Tile(tint: .blue, spacing: 6, onTap: onOpen) {
+            ScoreHeadline(title: "Endurance", value: e.index?.value, provisional: e.index?.provisional ?? false,
+                          summary: e.index?.summary ?? e.statusSay)
+            Text("Tap for the full explanation").font(Typo.labelMedium).foregroundStyle(Palette.onSurfaceVariant)
         }
         .foregroundStyle(Palette.onSurface)
     }
@@ -196,13 +238,13 @@ struct EndurancePage: View {
                 .padding(.horizontal, 12).padding(.top, 12).padding(.bottom, 4)
                 if let ix = e.index {
                     Tile(tint: .blue, spacing: 6) {
-                        Text("Personal Endurance Index").font(Typo.titleSmall)
-                        if let v = ix.value {
-                            BigValue(value: Fmt.f0(v), font: Typo.displaySmall)
+                        ScoreHeadline(title: "Endurance score", value: ix.value, provisional: ix.provisional, summary: ix.summary)
+                        if ix.value != nil {
                             if let l = joined([confidenceWord(ix.confidence), ix.coveragePct.map { "\(Fmt.f0($0))% of the components" }]) {
                                 Text(l).font(Typo.bodyMedium)
                             }
-                            Text("Against your own baseline, not other runners.").font(Typo.bodySmall).foregroundStyle(Palette.onSurfaceVariant)
+                            if ix.provisional, let w = ix.why { Text(w).font(Typo.bodyMedium) }
+                            Text("1–100; 50 is your own baseline, not other runners.").font(Typo.bodySmall).foregroundStyle(Palette.onSurfaceVariant)
                         } else {
                             let why = ix.why ?? "not enough evidence yet"
                             Text("Not calculated: " + why + (why.hasSuffix(".") ? "" : ".")).font(Typo.bodyMedium)

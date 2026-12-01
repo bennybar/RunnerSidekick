@@ -1,0 +1,64 @@
+{
+ "run": {
+  "value": 78,
+  "provisional": false,
+  "summary": "Held up well: the final 10 minutes were 18 s/km slower.",
+  "why": null,
+  "parts": [
+   {
+    "id": "aerobic",
+    "title": "Aerobic drift",
+    "score": 82,
+    "weight": 0.35,
+    "detail": "4.5% pace:HR drift"
+   },
+   {
+    "id": "late_run",
+    "title": "Late-run pace",
+    "score": 66,
+    "weight": 0.3,
+    "detail": "5.2% slower at the end (hill-adjusted)"
+   },
+   {
+    "id": "duration",
+    "title": "Steady duration",
+    "score": 70,
+    "weight": 0.2,
+    "detail": "42 min steady"
+   },
+   {
+    "id": "mechanical",
+    "title": "Form",
+    "score": 100,
+    "weight": 0.15,
+    "detail": "0.1% form change"
+   }
+  ]
+ },
+ "index": {
+  "value": 65,
+  "why": "Provisional: from aerobic durability, sustainable duration only (55% of the weight); a full score needs 3 components and 70%.",
+  "included": [
+   "aerobic",
+   "duration"
+  ],
+  "missing": [
+   "mechanical",
+   "late_run"
+  ],
+  "coverage_pct": 55,
+  "confidence": "low",
+  "version": "endurance-index-2.0",
+  "weights": {
+   "aerobic": 0.3,
+   "duration": 0.25
+  },
+  "component_scores": {
+   "aerobic": 54.0,
+   "duration": 78.0
+  },
+  "aerobic_late_correlation": null,
+  "provisional": true,
+  "summary": "Above your baseline: sustainable duration improving."
+ }
+}
