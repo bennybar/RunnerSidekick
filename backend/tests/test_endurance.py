@@ -440,6 +440,11 @@ def test_run_score_anchors_parts_and_summary():
     sc = en.run_score("insufficient", False, False, {"available": False}, {"available": False}, {"available": False}, False,
                       {"longest_steady_s": 900})
     assert sc["value"] == 25 and sc["provisional"] and "steady duration only" in sc["why"]
+    assert sc["summary"] == "Too short to judge drift or a late fade: 15 min of steady running."
+    # Held up, just short: said as short, never "only" after "held up"
+    sc = en.run_score("good", False, False, {"available": True, "pace_hr_pct": 1.0}, {"available": True, "value": 0.5},
+                      {"available": True, "value": 0.5, "slowdown_s_per_km": 2}, True, {"longest_steady_s": 1500})
+    assert sc["summary"] == "Held up very well over 25 min of steady running; a longer steady run would score higher."
     # A flawless long run scores 100; walking and intervals get no number
     sc = en.run_score("good", False, False, {"available": True, "pace_hr_pct": -1.0}, {"available": True, "value": 0.5},
                       {"available": True, "value": 0.0, "slowdown_s_per_km": 0}, True, {"longest_steady_s": 4000})

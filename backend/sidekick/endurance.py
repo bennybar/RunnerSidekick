@@ -781,9 +781,20 @@ def run_score(suit: str, structured: bool, walking: bool, aer: dict, mech: dict,
                    if k not in {x[0] for x in scored}]
         out["why"] = "from " + ", ".join(x[1].lower() for x in scored) + (f" only (no {', '.join(missing)})" if missing else "") + \
                      ("" if suit == "good" else f"; assessment {suit}")
+    have = {x[0] for x in scored}
+    steady = f"{b['longest_steady_s'] / 60:.0f} min of steady running" if b.get("longest_steady_s") else None
+    if not have & {"aerobic", "late_run"}:
+        # Duration (or form) only: too short to see drift or a fade, so no fade wording either way
+        out["summary"] = "Too short to judge drift or a late fade" + (f": {steady}." if steady else ".")
+        return out
     label = next(w for lo, w in RUN_BANDS if out["value"] >= lo)
-    weakest = min(scored, key=lambda x: x[2])
-    out["summary"] = f"{label}: " + (weakest[4] if weakest[2] < RUN_PART_GOOD else "drift, pace and form all held") + "."
+    weak = [x for x in scored if x[2] < RUN_PART_GOOD and x[0] != "duration"]
+    if weak:
+        out["summary"] = f"{label}: {min(weak, key=lambda x: x[2])[4]}."
+    elif "duration" in have and dict((x[0], x[2]) for x in scored)["duration"] < RUN_PART_GOOD:
+        out["summary"] = f"{label} over {steady}; a longer steady run would score higher."  # short, not faded
+    else:
+        out["summary"] = f"{label}: drift, pace and form all held."
     return out
 
 
