@@ -24,7 +24,7 @@ x-backend: &backend
 
 services:
   mongo:
-    image: mongo:8.0
+    image: mongo:8.0.40  # pinned: 8.0.34 and older-cached 8.0 refuse to start on kernel 6.19+ (SERVER-121912)
     restart: unless-stopped
     volumes:
       - mongo-data:/data/db
