@@ -6,6 +6,7 @@ import hashlib
 import logging
 import threading
 import time
+from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -22,7 +23,7 @@ from dataclasses import replace
 from . import accounts
 from . import garmin_oauth as goauth
 from . import garmin_link
-from .config import GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID, garmin_redirect_uri, secrets, server_openai_key
+from .config import GOOGLE_IOS_CLIENT_ID, GOOGLE_WEB_CLIENT_ID, garmin_redirect_uri, public_base_url, secrets, server_openai_key
 from fastapi.responses import HTMLResponse
 from .config import SOURCE_FIXTURE, Config
 from .connectors.base import Samples
@@ -300,7 +301,16 @@ def create_app(cfg: Config, connector=None, narrative_provider=None, google_veri
         return GarminConnector(ucfg.garmin_token_dir, ucfg.request_spacing_s)
 
     # No interactive docs or schema endpoint. Public routes live on `app`; everything with user data on `api`.
-    app = FastAPI(title="Runner Sidekick", docs_url=None, redoc_url=None, openapi_url=None)
+    @asynccontextmanager
+    async def lifespan(_):
+        if mcp_app is None:
+            yield
+        else:
+            async with mcp_app.router.lifespan_context(mcp_app):  # a mounted app's own start-up isn't run for it
+                yield
+
+    mcp_app = None  # set below, when the server has a public address
+    app = FastAPI(title="Runner Sidekick", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     api = APIRouter(dependencies=[Depends(current_user)])
 
     # Rate limit: per device token (or per address without one), a sliding minute. Generous for the app's polling;
@@ -1171,5 +1181,32 @@ def create_app(cfg: Config, connector=None, narrative_provider=None, google_veri
         return {"deleted": True}
 
     app.include_router(api)
+
+    # ---------------------------------------------------------------- the read-only MCP server (ChatGPT, dots, Claude)
+
+    base = public_base_url()
+    if base and base.startswith("https://"):  # assistants connect from outside, and only over https
+        from . import focus as fc
+        from . import mcp_auth, mcp_server, run_export
+        from .trends import build_trends
+
+        def mcp_export(sid, conn):
+            out = run_export.markdown(conn, cfg.source, sid, now=datetime.now(tz(conn)))
+            return out[1] if out else None
+
+        def mcp_weekly(conn):  # like /v1/weekly/latest, without starting an AI summary
+            from .weekly import regenerate_weeklies
+            with report_lock(conn):
+                regenerate_weeklies(conn, cfg.source, today(conn), synthetic)
+            r = one(conn.report, {"type": "weekly"}, sort=[("subject_key", -1), ("revision", -1)])
+            return r["body"] if r else "no completed week yet"
+
+        mcp_app, provider = mcp_server.build(base, lambda uid: connect(replace(cfg, user_id=uid).db_name), {
+            "today": today_report, "activities": list_activities, "export": mcp_export, "endurance": get_endurance,
+            "fitness": fitness, "trends": lambda conn: build_trends(conn, cfg.source, today(conn), 28, synthetic),
+            "weekly": mcp_weekly, "focus": lambda conn: fc.current(conn, cfg.source, today(conn)),
+            "parse_day": parse_day, "day": today})
+        mcp_auth.add_connect_page(app, provider, google_verifier)
+        app.mount("/", mcp_app)
     app.state.do_sync = do_sync
     return app

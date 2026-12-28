@@ -225,6 +225,8 @@ def main(argv=None) -> int:
     with_user(sub.add_parser("garmin-logout"))
     with_user(sub.add_parser("create-token")).add_argument("name")
     with_user(sub.add_parser("revoke-token")).add_argument("name")
+    with_user(sub.add_parser("mcp-code", help="one-time code to connect ChatGPT, a dot or Claude"))
+    with_user(sub.add_parser("mcp-disconnect", help="end every connected assistant's access"))
     p = with_user(sub.add_parser("sync", help="sync every connected user (or --user)")); p.add_argument("--loop", action="store_true")
     with_user(sub.add_parser("rebuild-reports"))
     with_user(sub.add_parser("backfill-intensity", help="intensity minutes from stored Garmin day summaries"))
@@ -325,6 +327,13 @@ def main(argv=None) -> int:
         return 0
     if args.cmd == "revoke-token":
         print(f"revoked {revoke_token(cfg.data_dir, args.name, uid)} token(s) named {args.name!r}")
+        return 0
+    if args.cmd == "mcp-code":
+        from .mcp_auth import create_login_code
+        print(f"\n    {create_login_code(accounts.app_db(), uid)}\n\nType it on the sign-in page your assistant opens. It works once, for 10 minutes.")
+        return 0
+    if args.cmd == "mcp-disconnect":
+        print(f"disconnected {accounts.disconnect_assistants(accounts.app_db(), uid)} assistant(s)")
         return 0
     if args.cmd == "backfill-intensity":
         # Garmin's daily summaries are kept as raw payloads; the intensity minutes in them were not stored before

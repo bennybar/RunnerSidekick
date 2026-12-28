@@ -51,6 +51,12 @@ APP_INDEXES = {
     "invites": [(("email",), U)],
     "sessions": [(("id",), U), (("token_sha256",), U), (("user_id",), N)],
     "oauth_states": [(("state",), U)],
+    # The MCP server's sign-in (mcp_auth.py); expired records are removed by the expire_at index in connect()
+    "mcp_clients": [(("client_id",), U)],
+    "mcp_requests": [(("id",), U)],
+    "mcp_codes": [(("code_sha256",), U)],
+    "mcp_login_codes": [(("code_sha256",), U)],
+    "mcp_tokens": [(("token_sha256",), U), (("user_id",), N)],
 }
 
 _client: MongoClient | None = None
@@ -87,6 +93,8 @@ def connect(name: str) -> Database:
             # Emails and Google subjects are unique when present (deleted users keep a tombstone without them)
             for f in ("email", "google_sub"):
                 d.users.create_index([(f, ASCENDING)], unique=True, partialFilterExpression={f: {"$type": "string"}})
+            for coll in ("mcp_clients", "mcp_requests", "mcp_codes", "mcp_login_codes", "mcp_tokens"):
+                d[coll].create_index("expire_at", expireAfterSeconds=0)
         _indexed.add(name)
     return d
 

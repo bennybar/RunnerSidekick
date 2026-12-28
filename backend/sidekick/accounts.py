@@ -88,6 +88,14 @@ def revoke_sessions(conn: Database, user_id: int, name: str | None = None) -> in
     return conn.sessions.update_many(q, {"$set": {"revoked_at": utc_now()}}).modified_count
 
 
+def disconnect_assistants(conn: Database, user_id: int) -> int:
+    """Ends every assistant's (ChatGPT, dots, Claude) access to this user's data. Returns how many were connected."""
+    n = len(conn.mcp_tokens.distinct("grant", {"user_id": user_id}))
+    for coll in ("mcp_tokens", "mcp_codes", "mcp_login_codes"):
+        conn[coll].delete_many({"user_id": user_id})
+    return n
+
+
 # ---------------------------------------------------------------- invites and sign-in
 
 def normalise_email(email: str) -> str:
@@ -148,6 +156,7 @@ def delete_user(conn: Database, data_dir: Path, user_id: int) -> None:
     shutil.rmtree(data_dir / "users" / str(user_id), ignore_errors=True)
     conn.sessions.delete_many({"user_id": user_id})
     conn.oauth_states.delete_many({"user_id": user_id})
+    disconnect_assistants(conn, user_id)
     conn.users.update_one({"id": user_id}, {"$set": {"deleted_at": utc_now(), "email": None, "google_sub": None, "name": None}})
 
 
@@ -167,6 +176,7 @@ def set_disabled(conn: Database, user_id: int, disabled: bool) -> None:
     conn.users.update_one({"id": user_id}, {"$set": {"disabled_at": utc_now() if disabled else None}})
     if disabled:
         revoke_sessions(conn, user_id)
+        disconnect_assistants(conn, user_id)
 
 
 def list_users(conn: Database) -> list[dict]:

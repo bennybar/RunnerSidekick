@@ -49,8 +49,8 @@ GOOGLE_IOS_CLIENT_ID = os.getenv("RSK_GOOGLE_IOS_CLIENT_ID", "162421419636-rj38e
 
 
 def public_base_url() -> str | None:
-    """The server's public https address (RSK_PUBLIC_BASE_URL), e.g. https://api.example.com; None when unset. Only
-    Garmin's official OAuth needs it (its callback address)."""
+    """The server's public https address (RSK_PUBLIC_BASE_URL), e.g. https://api.example.com; None when unset.
+    Garmin's official OAuth (its callback address) and the MCP server need it."""
     return os.getenv("RSK_PUBLIC_BASE_URL", "").strip().rstrip("/") or None
 
 

@@ -6,4 +6,5 @@ openai==3.22.1
 google-auth==2.59.1
 requests==2.34.2  # google-auth's transport for verifying Google sign-in tokens
 httpx==0.28.1
+mcp==2.4.1  # the read-only MCP server (mcp_server.py)
 pymongo==4.18.2

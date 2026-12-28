@@ -67,7 +67,8 @@ age (Runner Sidekick's own is shown instead) and the 5-minute overnight HRV deta
 
 ## HTTPS
 
-Put any reverse proxy with a certificate in front of `127.0.0.1:8765` and forward `/v1/` only. With Caddy, which
+Put any reverse proxy with a certificate in front of `127.0.0.1:8765` and forward `/v1/` only (plus the paths under
+[ChatGPT, dots and Claude](#chatgpt-dots-and-claude-mcp) if you use them). With Caddy, which
 gets the certificate itself:
 
 ```
@@ -85,11 +86,26 @@ access log). Then use `https://api.example.com` in the app.
 |---|---|---|
 | `RSK_TIMEZONE` | `UTC` | Time zone for runners who haven't set theirs in the app |
 | `OPENAI_API_KEY` | empty | AI summaries with the server's key; without it, runners can use their own key |
-| `RSK_PUBLIC_BASE_URL` | empty | Your https address; only needed for Garmin's official OAuth (developer program) |
+| `RSK_PUBLIC_BASE_URL` | empty | Your https address; needed for ChatGPT, dots and Claude (MCP) and for Garmin's official OAuth (developer program) |
 | `RSK_GOOGLE_WEB_CLIENT_ID`, `RSK_GOOGLE_IOS_CLIENT_ID` | the app's IDs | Google sign-in audiences; empty switches it off |
 
 Run `docker compose up -d` again after changing `.env`. Server secrets can also go in `secrets.json` in the data
 volume (`openai_api_key`, `garmin_client_id`, `garmin_client_secret`).
+
+## ChatGPT, dots and Claude (MCP)
+
+The server has a read-only MCP endpoint, so an assistant can answer questions about your runs, recovery and fitness. It
+can't change anything and never gets GPS tracks, but what it reads goes to the company that runs the assistant.
+
+1. Set `RSK_PUBLIC_BASE_URL` to your https address and run `docker compose up -d`.
+2. Forward these paths too, as in `deploy/nginx-runnersidekick.conf`: `/mcp`, `/connect`, `/authorize`, `/token`,
+   `/register`, `/revoke`, `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource/mcp`.
+3. In the assistant, add a custom MCP server with the address `https://api.example.com/mcp` and OAuth sign-in.
+4. On the page that opens, type a one-time code: `docker compose exec api python -m sidekick mcp-code` (`--user ID` for
+   someone other than the owner). Google sign-in works there too once your address is an authorized JavaScript origin of
+   your Google web client.
+
+`docker compose exec api python -m sidekick mcp-disconnect` ends every assistant's access.
 
 ## Update
 
