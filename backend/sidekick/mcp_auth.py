@@ -54,6 +54,16 @@ def create_login_code(conn, user_id: int) -> str:
     return "-".join(raw[i:i + 4] for i in (0, 4, 8))
 
 
+def create_token(conn, user_id: int, name: str) -> str:
+    """A read-only token for an assistant that can't do the OAuth sign-in, good for a year. It opens only the MCP endpoint.
+    A new one with the same name replaces the old; `sidekick mcp-disconnect` ends it with every other assistant's access."""
+    token, client_id = "rskmcp_" + secrets.token_urlsafe(32), "token:" + name
+    conn.mcp_tokens.delete_many({"user_id": user_id, "client_id": client_id})
+    conn.mcp_tokens.insert_one({"client_id": client_id, "user_id": user_id, "grant": str(uuid.uuid4()), "token_sha256": _hash(token),
+                                "kind": "access", "expire_at": now() + timedelta(days=365)})
+    return token
+
+
 def active_user(conn, user_id: int) -> bool:
     u = one(conn.users, {"id": user_id, "deleted_at": None})
     return bool(u and not u.get("disabled_at"))

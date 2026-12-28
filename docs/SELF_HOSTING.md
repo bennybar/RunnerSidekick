@@ -105,6 +105,10 @@ can't change anything and never gets GPS tracks, but what it reads goes to the c
    someone other than the owner). Google sign-in works there too once your address is an authorized JavaScript origin of
    your Google web client.
 
+For an assistant that can't do the OAuth sign-in, `docker compose exec api python -m sidekick mcp-token NAME` makes a
+read-only token to send as `Authorization: Bearer …`. It lasts a year, and making another with the same name replaces it.
+Anyone who has it can read your data, so treat it like a password.
+
 `docker compose exec api python -m sidekick mcp-disconnect` ends every assistant's access.
 
 ## Update

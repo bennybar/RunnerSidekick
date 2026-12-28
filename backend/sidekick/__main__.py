@@ -226,6 +226,7 @@ def main(argv=None) -> int:
     with_user(sub.add_parser("create-token")).add_argument("name")
     with_user(sub.add_parser("revoke-token")).add_argument("name")
     with_user(sub.add_parser("mcp-code", help="one-time code to connect ChatGPT, a dot or Claude"))
+    with_user(sub.add_parser("mcp-token", help="read-only token for an assistant that can't sign in with OAuth")).add_argument("name")
     with_user(sub.add_parser("mcp-disconnect", help="end every connected assistant's access"))
     p = with_user(sub.add_parser("sync", help="sync every connected user (or --user)")); p.add_argument("--loop", action="store_true")
     with_user(sub.add_parser("rebuild-reports"))
@@ -331,6 +332,11 @@ def main(argv=None) -> int:
     if args.cmd == "mcp-code":
         from .mcp_auth import create_login_code
         print(f"\n    {create_login_code(accounts.app_db(), uid)}\n\nType it on the sign-in page your assistant opens. It works once, for 10 minutes.")
+        return 0
+    if args.cmd == "mcp-token":
+        from .mcp_auth import create_token as create_mcp_token
+        print(f"\n    {create_mcp_token(accounts.app_db(), uid, args.name)}\n\nRead-only, for the MCP endpoint, valid for a year. Shown only this once. "
+              f"Anyone who has it can read your data; running this again for {args.name!r} replaces it.")
         return 0
     if args.cmd == "mcp-disconnect":
         print(f"disconnected {accounts.disconnect_assistants(accounts.app_db(), uid)} assistant(s)")

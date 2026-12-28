@@ -149,6 +149,20 @@ def test_tokens_open_only_the_mcp_endpoint_and_refresh(c):
     assert c.post("/token", data={"grant_type": "refresh_token", "client_id": cid, "refresh_token": n["refresh_token"]}).status_code == 400
 
 
+def test_a_named_token_reads_until_replaced_or_disconnected(c):
+    db = accounts.app_db()
+    old = mcp_auth.create_token(db, 1, "dot")
+    assert rpc(c, old, "tools/list").status_code == 200
+    assert not call(c, old, "get_plan")[0]
+    assert c.get("/v1/status", headers={"Authorization": "Bearer " + old}).status_code == 401  # never the apps' API
+    _, chat = connect(c)
+    new = mcp_auth.create_token(db, 1, "dot")
+    assert rpc(c, old, "tools/list").status_code == 401 and rpc(c, new, "tools/list").status_code == 200
+    assert rpc(c, chat["access_token"], "tools/list").status_code == 200  # other assistants are left alone
+    accounts.disconnect_assistants(db, 1)
+    assert rpc(c, new, "tools/list").status_code == 401
+
+
 def test_a_disabled_account_loses_access(c):
     db = accounts.app_db()
     db.users.insert_one({"id": 2, "email": "f@example.com", "google_sub": None, "role": "member", "deleted_at": None})
